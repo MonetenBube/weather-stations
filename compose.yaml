@@ -1,0 +1,21 @@
+# Weather stations in Germany, for Docker (Dockhand, Unraid, or "docker compose up -d").
+#
+# Create a stack from this file, start it, and open http://<your server>:8420
+#
+# GitHub builds a new image every week and after every change. To update by hand,
+# redeploy the stack.
+services:
+  weather:
+    image: ghcr.io/monetenbube/weather-stations:latest
+    pull_policy: always   # look for a newer image whenever the stack is deployed
+    container_name: weather-stations
+    ports:
+      - "8420:8420"       # change the first number if 8420 is already taken
+    volumes:
+      - cache:/cache      # downloaded weather data; safe to delete
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  cache:

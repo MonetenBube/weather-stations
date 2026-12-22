@@ -1,0 +1,780 @@
+#!/usr/bin/env python3
+"""Live weather, forecast and history for any DWD weather station in Germany.
+
+Run:   python3 weather.py            (opens http://localhost:8420 in your browser)
+       python3 weather.py --port 9000 --no-browser
+       python3 weather.py --host 0.0.0.0    (lets other devices in your network use it)
+
+With Docker: see compose.yaml.
+
+Needs Python 3.9 or newer and an internet connection, nothing else.
+
+Data:  Deutscher Wetterdienst (DWD) open data
+       - live readings and forecast through https://brightsky.dev
+       - daily history from https://opendata.dwd.de (Climate Data Center)
+       GeoNames (https://www.geonames.org, CC BY 4.0): where towns and postal codes are
+Downloads are kept in the "cache" folder next to this file; it is safe to delete.
+"""
+import argparse
+import calendar
+import datetime as dt
+import http.client
+import io
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CACHE = Path(os.environ.get("WEATHER_CACHE", HERE / "cache"))
+CDC = "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate"
+DWD = CDC + "/daily/kl"
+BRIGHTSKY = "https://api.brightsky.dev"
+
+HOUR, DAY = 3600, 86400
+
+STATES = (
+    "Baden-Württemberg|Bayern|Berlin|Brandenburg|Bremen|Hamburg|Hessen|"
+    "Mecklenburg-Vorpommern|Niedersachsen|Nordrhein-Westfalen|Rheinland-Pfalz|"
+    "Saarland|Sachsen-Anhalt|Sachsen|Schleswig-Holstein|Thüringen"
+)
+STATION_LINE = re.compile(
+    r"^(\d{5}) (\d{8}) (\d{8})\s+(-?\d+)\s+([\d.]+)\s+([\d.]+)\s+(.+?)\s+(" + STATES + r")(?:\s|$)"
+)
+
+# DWD column -> our name. Gusts arrive in m/s and are converted to km/h.
+COLUMNS = {
+    "TXK": "high", "TNK": "low", "TMK": "mean",
+    "RSK": "rain", "FX": "gust", "SDK": "sun", "SHK_TAG": "snow",
+}
+
+
+class NotFound(Exception):
+    code = "not_found"
+
+
+class NoTemperatures(NotFound):
+    code = "no_temperatures"  # the page has its own text for this, in each language
+
+
+# ---------------------------------------------------------------- downloading
+
+def download(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "weather-station-viewer/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            return response.read()
+    except http.client.HTTPException as error:  # for example an answer that breaks off
+        raise OSError("%s: %r" % (url, error)) from error
+
+
+def cached_download(url, name, max_age):
+    """Return the file at url, reusing the copy on disk while it is young enough.
+
+    If the download fails, an older copy is better than nothing.
+    """
+    path = CACHE / name
+    if path.exists() and time.time() - path.stat().st_mtime < max_age:
+        return path.read_bytes()
+    try:
+        data = download(url)
+    except OSError:
+        if path.exists():
+            return path.read_bytes()
+        raise
+    try:
+        CACHE.mkdir(exist_ok=True)
+        handle, temporary = tempfile.mkstemp(dir=CACHE)
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        os.replace(temporary, path)
+    except OSError as error:  # still works without the cache, only slower
+        print("Cannot save to %s: %s" % (CACHE, error), file=sys.stderr, flush=True)
+    return data
+
+
+# ------------------------------------------------------------------- stations
+
+def parse_day(text):
+    return dt.date(int(text[:4]), int(text[4:6]), int(text[6:8]))
+
+
+_stations = (0, {})
+
+
+def all_stations():
+    """Every station in DWD's daily archive, keyed by its five-digit id.
+
+    "active" marks the ones that measure temperature today. The others are only
+    used to look further back, see earlier_station().
+    """
+    global _stations
+    read_at, stations = _stations
+    if time.time() - read_at > HOUR:
+        try:
+            stations = read_stations()
+        except OSError:
+            if not stations:
+                raise
+        _stations = (time.time(), stations)
+    return stations
+
+
+def read_stations():
+    text = cached_download(
+        DWD + "/recent/KL_Tageswerte_Beschreibung_Stationen.txt", "stations.txt", DAY
+    ).decode("latin1")
+    # Some stations only measure wind. This list tells us who has a thermometer.
+    listing = cached_download(
+        CDC + "/hourly/air_temperature/recent/", "temperature.html", DAY).decode("latin1")
+    thermometer = set(re.findall(r"stundenwerte_TU_(\d{5})_akt\.zip", listing))
+    thermometer &= recent_files()
+
+    found = {}
+    for line in text.splitlines():
+        match = STATION_LINE.match(line)
+        if match:
+            sid, first, last, height, lat, lon, name, state = match.groups()
+            found[sid] = {
+                "id": sid, "name": name, "state": state, "height": int(height),
+                "lat": float(lat), "lon": float(lon),
+                "first": parse_day(first), "last": parse_day(last),
+            }
+    if not found:
+        raise ValueError("The DWD station list could not be read.")
+    # The last value of a closed station lags behind the others.
+    newest = max(s["last"] for s in found.values())
+    for sid, station in found.items():
+        station["active"] = sid in thermometer and (newest - station["last"]).days <= 30
+    return found
+
+
+def recent_files():
+    """Ids of the stations with values from the last months."""
+    listing = cached_download(DWD + "/recent/", "recent.html", DAY).decode("latin1")
+    return set(re.findall(r"tageswerte_KL_(\d{5})_akt\.zip", listing))
+
+
+def load_stations():
+    return {sid: s for sid, s in all_stations().items() if s["active"]}
+
+
+def get_station(sid):
+    station = load_stations().get(sid)
+    if not station:
+        raise NotFound("There is no active station with the id %s." % sid)
+    return station
+
+
+def distance(a, b):
+    """Kilometres between two places."""
+    lat1, lat2 = math.radians(a["lat"]), math.radians(b["lat"])
+    half = (math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2)
+            * math.sin(math.radians(b["lon"] - a["lon"]) / 2) ** 2)
+    return 12742 * math.asin(math.sqrt(half))
+
+
+# --------------------------------------------------------- towns and villages
+
+GEONAMES = "https://download.geonames.org/export"
+# The first two digits of a district's official number stand for its state.
+NUMBERED_STATES = (
+    "Schleswig-Holstein|Hamburg|Niedersachsen|Bremen|Nordrhein-Westfalen|Hessen|"
+    "Rheinland-Pfalz|Baden-Württemberg|Bayern|Saarland|Berlin|Brandenburg|"
+    "Mecklenburg-Vorpommern|Sachsen|Sachsen-Anhalt|Thüringen"
+).split("|")
+ABANDONED = {"PPLQ", "PPLH", "PPLW", "PPLCH"}
+BETTER_NAMES = {
+    "Munich": "München", "Nuremberg": "Nürnberg", "Ibbenbueren": "Ibbenbüren",
+    "Universitäts- und Hansestadt Greifswald": "Greifswald",
+}
+# "Neustadt" should also find "Neustadt an der Donau", "Halle" also "Halle (Saale)".
+ADDITION = re.compile(r" \(|/| (?:am|an|auf|bei|im|in|ob|unter|vor) ")
+UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
+
+
+def plain(text):
+    """Lower case letters and digits only, so that spelling details do not matter."""
+    text = unicodedata.normalize("NFD", text.lower().replace("ß", "ss"))
+    text = re.sub("[^a-z0-9]+", " ", re.sub("[\u0300-\u036f]", "", text)).strip()
+    return re.sub(r"\bst (?=.)", "sankt ", text)
+
+
+def searchable(names):
+    """All names in one text: "| koln | koeln |"."""
+    forms = [plain(form) for name in names for form in (name, name.lower().translate(UMLAUTS))]
+    return "| " + " | ".join(dict.fromkeys(filter(None, forms))) + " |"
+
+
+def geonames(path, name):
+    """The rows of a GeoNames file."""
+    data = cached_download(GEONAMES + path, name, 180 * DAY)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open("DE.txt") as lines:
+            for line in io.TextIOWrapper(lines, "utf-8"):
+                yield line.rstrip("\n").split("\t")
+    except (zipfile.BadZipFile, KeyError):
+        (CACHE / name).unlink(missing_ok=True)  # do not keep a broken file for months
+        raise
+
+
+def read_places():
+    """Every town, village and district of a town, largest first, and every postal code."""
+    rows, districts = [], {}
+    for row in geonames("/dump/DE.zip", "places.zip"):
+        if row[7] == "ADM3":
+            number, name = row[12], row[1].split(",")[0]
+            state = NUMBERED_STATES[int(number[:2]) - 1]
+            districts[number] = (name, state, searchable([name + " " + state]))
+        elif row[6] == "P" and row[7] not in ABANDONED:
+            rows.append((row[1], row[3], row[4], row[5], row[7], row[12], int(row[14])))
+
+    places = []
+    for name, others, lat, lon, kind, number, people in rows:
+        if number not in districts:
+            continue
+        name = BETTER_NAMES.get(name, name)
+        district, state, around = districts[number]
+        places.append((
+            people / 10 if kind == "PPLX" else people,  # part of a town: the town itself matters more
+            searchable([name, ADDITION.split(name)[0]]), around,
+            # Capitals only are airport codes.
+            searchable(o for o in others.split(",") if not o.isupper()) if people >= 1000 else "",
+            {"name": name, "district": district, "state": state, "lat": float(lat), "lon": float(lon)},
+        ))
+    places.sort(key=lambda place: -place[0])
+
+    codes = {}
+    for row in geonames("/zip/DE.zip", "postcodes.zip"):
+        if row[8] in districts:
+            codes.setdefault(row[1], []).append(row)
+    for code, found in codes.items():
+        # Rows without an accuracy are mostly companies that have their own postal code.
+        found = [row for row in found if row[11]] or found
+        codes[code] = [{
+            "name": code + " " + row[2], "district": districts[row[8]][0], "state": districts[row[8]][1],
+            "lat": float(row[9]), "lon": float(row[10]),
+        } for row in found]
+    if not places or not codes:
+        raise ValueError("The list of places could not be read.")
+    return places, codes
+
+
+_places = None
+_places_retry = 0
+_places_lock = threading.Lock()
+
+
+def load_places():
+    global _places, _places_retry
+    with _places_lock:
+        if not _places:
+            if time.time() < _places_retry:
+                raise OSError("The list of places is not available.")
+            _places_retry = time.time() + 60
+            _places = read_places()
+        return _places
+
+
+def prepare_places():
+    """Load the places while nobody is waiting for them yet."""
+    try:
+        load_places()
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        print("The search only knows station names for now: %r" % error, file=sys.stderr, flush=True)
+
+
+def find_places(typed, most=8):
+    """The places somebody may mean, most likely first."""
+    key = plain(typed[:80])
+    if len(key) < 2:
+        return []
+    places, codes = load_places()
+    if key.isdigit():
+        return codes.get(key, [])[:most]
+    first, *others = [" " + word for word in key.split()]
+    for fits in (
+        lambda people, names, around, foreign: "| " + key + " |" in names,
+        # "Munich", "Cologne"; small places have too many odd names
+        lambda people, names, around, foreign: people >= 100000 and "| " + key + " |" in foreign,
+        lambda people, names, around, foreign: "| " + key in names,
+        # "Neustadt Hessen", "Frankfurt Oder"
+        lambda people, names, around, foreign: first in names and all(w in names or w in around for w in others),
+        lambda people, names, around, foreign: "| " + key in foreign,
+    ):
+        found = {}
+        for *details, place in places:
+            if fits(*details):
+                found.setdefault((place["name"], place["district"]), place)
+                if len(found) == most:
+                    break
+        if found:
+            return list(found.values())
+    return []
+
+
+# --------------------------------------------------------------- live readings
+
+def brightsky(path, query):
+    """Ask Bright Sky; None means it has nothing for this station."""
+    try:
+        return json.loads(download(BRIGHTSKY + path + "?" + urllib.parse.urlencode(query)))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
+def measured_hours(answer):
+    """The hourly values without forecasts, which Bright Sky uses to fill what is not measured yet."""
+    forecasts = {s["id"] for s in answer["sources"] if s["observation_type"] == "forecast"}
+    hours = []
+    for hour in answer["weather"]:
+        if hour["source_id"] in forecasts:
+            continue
+        for field, source in (hour.get("fallback_source_ids") or {}).items():
+            if source in forecasts:
+                hour[field] = None
+        hours.append(hour)
+    return hours
+
+
+def live(sid):
+    get_station(sid)
+    query = {"dwd_station_id": sid, "tz": "Europe/Berlin"}
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    answer = brightsky("/current_weather", query)
+    current = answer and answer["weather"]
+    answer = brightsky("/weather", dict(
+        query, date=(now - dt.timedelta(hours=24)).isoformat(), last_date=now.isoformat()))
+    hours = measured_hours(answer) if answer else []
+
+    # A few stations, such as Zugspitze, send temperature only once an hour.
+    if not current or current["temperature"] is None:
+        newest = next((h for h in reversed(hours) if h["temperature"] is not None), None)
+        if newest:
+            current = dict(newest)
+            for field in ("wind_speed", "wind_direction", "wind_gust_speed", "precipitation", "sunshine"):
+                current[field + "_60"] = newest[field]
+    return {
+        "current": current,
+        "hours": [{"time": h["timestamp"], "temperature": h["temperature"]} for h in hours],
+    }
+
+
+# ------------------------------------------------------------------- forecast
+
+def forecast(sid):
+    """What to expect today and on the next days, from DWD's hourly forecast."""
+    station = get_station(sid)
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    query = {"tz": "Europe/Berlin", "date": (now - dt.timedelta(hours=24)).isoformat(),
+             "last_date": (now + dt.timedelta(days=12)).isoformat()}
+    answer = brightsky("/weather", dict(query, dwd_station_id=sid))
+    source = answer and forecast_source(answer)
+    if not source:  # take the nearest place that has one
+        answer = brightsky("/weather", dict(query, lat=station["lat"], lon=station["lon"], max_dist=20000))
+        source = answer and forecast_source(answer)
+    if not source or abs(source["height"] - station["height"]) > 300:
+        return {"days": []}
+
+    points, sums, today = {}, {}, None
+    for hour in answer["weather"]:
+        at = dt.datetime.fromisoformat(hour["timestamp"])  # in German time
+        if at <= now:
+            today = at.date()
+        points.setdefault(at.date(), []).append((at.hour, hour))
+        # Rain, gusts and probabilities describe the hours before the time they are given for.
+        sums.setdefault((at - dt.timedelta(hours=1)).date(), []).append(hour)
+    days = []
+    for day, hours in points.items():
+        temperatures = [h["temperature"] for _, h in hours if h["temperature"] is not None]
+        if (today and day < today) or len(temperatures) < 20:  # only a part of the day is known
+            continue
+        before = sums.get(day, [])
+        rain = [h["precipitation"] for h in before if h["precipitation"] is not None]
+        gusts = [h["wind_gust_speed"] for h in before if h["wind_gust_speed"] is not None]
+        chances = [h[key] for h in before for key in ("precipitation_probability", "precipitation_probability_6h")
+                   if h[key] is not None]
+        days.append({
+            "date": day, "today": day == today,
+            "low": min(temperatures), "high": max(temperatures),
+            "rain": round(sum(rain), 1) if rain else None,
+            "chance": max(chances, default=None), "gust": max(gusts, default=None),
+            "icon": day_icon([h for at, h in hours if 6 <= at <= 21], before, sum(rain)),
+        })
+    return {"days": days, "km": round(distance(station, source), 1),
+            "higher": round(source["height"] - station["height"])}
+
+
+def forecast_source(answer):
+    return next((s for s in answer["sources"] if s["observation_type"] == "forecast"), None)
+
+
+def day_icon(daytime, hours, rain):
+    """One word for the weather of a whole day, in the way Bright Sky names it for an hour."""
+    icons = [h["icon"] for h in hours]
+    for rare in ("thunderstorm", "hail"):
+        if rare in icons:
+            return rare
+    if rain >= 1:
+        kinds = [h["condition"] for h in hours if h["precipitation"] and h["condition"] in ("rain", "sleet", "snow")]
+        return max(("rain", "sleet", "snow"), key=kinds.count)
+    if 2 * sum(1 for h in daytime if h["icon"] == "fog") > len(daytime):
+        return "fog"
+    clouds = [h["cloud_cover"] for h in daytime if h["cloud_cover"] is not None]
+    if not clouds:
+        return None
+    cover = sum(clouds) / len(clouds)
+    return "cloudy" if cover >= 80 else "partly-cloudy-day" if cover >= 25 else "clear-day"
+
+
+# -------------------------------------------------------------------- history
+
+def parse_daily(zip_bytes):
+    """Read the daily table out of a DWD zip file: {date: {name: value or None}}."""
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
+        name = next((n for n in archive.namelist() if n.startswith("produkt_klima_tag")), None)
+        if name is None:  # some files only describe the station and hold no values
+            return {}
+        lines = archive.read(name).decode("latin1").splitlines()
+    header = [h.strip() for h in lines[0].split(";")]
+    date_at = header.index("MESS_DATUM")
+    wanted = [(header.index(col), key) for col, key in COLUMNS.items()]
+    days = {}
+    for line in lines[1:]:
+        cells = line.split(";")
+        if len(cells) < len(header):
+            continue
+        values = {}
+        for index, key in wanted:
+            number = float(cells[index])
+            if number <= -999:  # DWD's marker for "not measured"
+                number = None
+            elif key == "gust":
+                number = round(number * 3.6, 1)
+            values[key] = number
+        days[parse_day(cells[date_at].strip())] = values
+    return days
+
+
+def recent_archive(sid):
+    return cached_download("%s/recent/tageswerte_KL_%s_akt.zip" % (DWD, sid), "recent_%s.zip" % sid, HOUR)
+
+
+KEEP_IN_MEMORY = 10  # stations; a long record takes some 15 MB
+_days = {}
+_days_lock = threading.Lock()
+
+
+def daily_values(sid):
+    """Every daily value on record for a station since its first temperature, oldest first."""
+    with _days_lock:
+        kept = _days.pop(sid, None)
+        if kept and time.time() - kept[0] < HOUR:
+            _days[sid] = kept  # now the most recently used
+            return kept[1]
+
+    days = parse_daily(recent_archive(sid)) if sid in recent_files() else {}
+    listing = cached_download(DWD + "/historical/", "historical.html", DAY).decode("latin1")
+    # New stations have no archive file yet. Archived values win, they are fully checked.
+    names = set(re.findall(r"tageswerte_KL_%s_\d+_\d+_hist\.zip" % sid, listing))
+    for name in sorted(names):
+        days.update(parse_daily(cached_download(DWD + "/historical/" + name, name, 30 * DAY)))
+    for old in CACHE.glob("tageswerte_KL_%s_*_hist.zip" % sid):
+        if names and old.name not in names:  # DWD renames the archive every year
+            old.unlink(missing_ok=True)
+
+    # Rain was often measured long before temperature; start where temperature starts.
+    first = min((d for d, v in days.items() if v["high"] is not None or v["low"] is not None), default=None)
+    days = {d: days[d] for d in sorted(days) if d >= first} if first else {}
+    with _days_lock:
+        _days[sid] = (time.time(), days)
+        while len(_days) > KEEP_IN_MEMORY:
+            del _days[next(iter(_days))]
+    return days
+
+
+# A former station counts as a stand-in when it was this close.
+NEAR_KM, NEAR_HEIGHT, WORTHWHILE = 10, 50, 5 * 365
+
+
+def earlier_station(station, first):
+    """The nearest former station that adds at least five years of temperatures before first."""
+    near = [s for s in all_stations().values()
+            if not s["active"] and (first - s["first"]).days >= WORTHWHILE
+            and abs(s["height"] - station["height"]) <= NEAR_HEIGHT and distance(s, station) <= NEAR_KM]
+    for other in sorted(near, key=lambda s: distance(s, station)):
+        days = daily_values(other["id"])
+        if sum(1 for d, v in days.items() if d < first and v["high"] is not None) >= WORTHWHILE:
+            return other, days
+    return None, {}
+
+
+def compare(own, other):
+    """How much warmer the other station was, on the days when both measured."""
+    both = [d for d in own if d in other and None not in
+            (own[d]["high"], own[d]["low"], other[d]["high"], other[d]["low"])]
+    if len(both) < 180:
+        return None
+    return {
+        "from": both[0], "to": both[-1],
+        "high": mean(other[d]["high"] - own[d]["high"] for d in both),
+        "low": mean(other[d]["low"] - own[d]["low"] for d in both),
+    }
+
+
+def places(sid):
+    """When DWD opened a station, and when it was moved by more than 200 m."""
+    with zipfile.ZipFile(io.BytesIO(recent_archive(sid))) as archive:
+        name = next((n for n in archive.namelist() if re.match(r"Metadaten_Geographie.*\.txt$", n)), None)
+        lines = archive.read(name).decode("latin1").splitlines()[1:] if name else []
+    stays = []
+    for line in lines:
+        cells = [c.strip() for c in line.split(";")]
+        if len(cells) > 5 and re.fullmatch(r"\d{8}", cells[4]):
+            stays.append({"lat": float(cells[2]), "lon": float(cells[3]), "date": parse_day(cells[4])})
+    stays.sort(key=lambda s: s["date"])
+    moves = [{"date": b["date"], "km": round(distance(a, b), 1)} for a, b in zip(stays, stays[1:])]
+    return {"opened": stays[0]["date"] if stays else None, "moves": [m for m in moves if m["km"] >= 0.2]}
+
+
+def years_before(day, years):
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:  # 29 February
+        return day.replace(year=day.year - years, day=28)
+
+
+def period(name, first, last):
+    if name == "30d":
+        start, end = last - dt.timedelta(days=29), last
+    elif name == "12m":
+        start, end = years_before(last, 1) + dt.timedelta(days=1), last
+    elif name == "10y":
+        # Begin with a whole month, because this period is shown month by month.
+        start = (years_before(last, 10).replace(day=1) + dt.timedelta(days=32)).replace(day=1)
+        end = last
+    elif re.fullmatch(r"\d{4}", name) and first.year <= int(name) <= last.year:
+        start, end = dt.date(int(name), 1, 1), dt.date(int(name), 12, 31)
+    elif name == "all":
+        start, end = first, last
+    else:
+        raise NotFound("Unknown period: %s" % name)
+    return max(start, first), min(end, last)
+
+
+def record(days, key, pick):
+    """The extreme value of one measurement, the latest day it occurred, and how often."""
+    values = [(v[key], day) for day, v in days.items() if v[key] is not None]
+    if not values:
+        return None
+    best = pick(value for value, _ in values)
+    dates = [day for value, day in values if value == best]
+    return {"value": best, "date": dates[-1], "times": len(dates),
+            "days": len(values), "since": values[0][1]}
+
+
+def mean(values):
+    values = [v for v in values if v is not None]
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def summarise(label, expected, rows):
+    """Condense the days of one chart step (a day, a month or a year) into one row."""
+    highs = [r["high"] for r in rows if r["high"] is not None]
+    lows = [r["low"] for r in rows if r["low"] is not None]
+    rain = [r["rain"] for r in rows if r["rain"] is not None]
+    enough = 0.9 * expected
+    means = [r["mean"] for r in rows if r["mean"] is not None]
+    return {
+        "t": label,
+        "high": max(highs) if highs else None,
+        "low": min(lows) if lows else None,
+        # Averages and sums are misleading when many days are missing.
+        "mean": mean(means) if means and len(means) >= enough else None,
+        "rain": round(sum(rain), 1) if rain and len(rain) >= enough else None,
+        "days": max(len(highs), len(lows)),
+        "rain_days": len(rain),
+        "expected": expected,
+    }
+
+
+def series(days, start, end):
+    length = (end - start).days + 1
+    if length <= 400:
+        step, size = "day", 10
+    elif length <= 12 * 366:
+        step, size = "month", 7
+    else:
+        step, size = "year", 4
+    # Begin at the start of the first month or year, so that a station which opened
+    # in August is known to miss seven months and does not pass for a dry year.
+    if step != "day":
+        start = start.replace(day=1)
+    if step == "year":
+        start = start.replace(month=1)
+    # Walk the calendar, not the data, so that gaps stay visible as gaps.
+    groups, day = {}, start
+    while day <= end:
+        group = groups.setdefault(day.isoformat()[:size], [0, []])
+        group[0] += 1
+        if day in days:
+            group[1].append(days[day])
+        day += dt.timedelta(days=1)
+    return step, [summarise(label, n, rows) for label, (n, rows) in groups.items()]
+
+
+def months(days):
+    table = []
+    for month in range(1, 13):
+        part = {day: v for day, v in days.items() if day.month == month}
+        rain = [v["rain"] for v in part.values() if v["rain"] is not None]
+        length = 28.25 if month == 2 else calendar.monthrange(2001, month)[1]
+        table.append({
+            "month": month,
+            "high": mean(v["high"] for v in part.values()),
+            "low": mean(v["low"] for v in part.values()),
+            "highest": record(part, "high", max),
+            "lowest": record(part, "low", min),
+            "rain": round(sum(rain) / len(rain) * length) if rain else None,
+        })
+    return table
+
+
+def history(sid, period_name, today, extend=True):
+    station = get_station(sid)
+    days = daily_values(sid)
+    if not days:
+        raise NoTemperatures("DWD has no daily temperatures on record for this station.")
+    own_first = first = next(iter(days))
+    other, other_days = earlier_station(station, own_first)
+    earlier = None
+    if other:
+        before = {d: v for d, v in other_days.items() if d < own_first}
+        earlier = {
+            "name": other["name"], "km": round(distance(station, other), 1),
+            "higher": other["height"] - station["height"],
+            "first": next(iter(before)), "last": next(reversed(before)),
+            "difference": compare(days, other_days), "used": extend,
+        }
+        if extend:
+            first = earlier["first"]
+            days = {**before, **days}
+    last = next(reversed(days))
+    start, end = period(period_name, first, last)
+    chosen = {day: v for day, v in days.items() if start <= day <= end}
+    step, rows = series(chosen, start, end)
+    same_day = {day: v for day, v in days.items() if (day.month, day.day) == today}
+    return {
+        "station": station,
+        "first": first, "last": last,
+        "own_first": own_first, "earlier": earlier, "places": places(sid),
+        "from": start, "to": end,
+        "records": {
+            "high": record(chosen, "high", max),
+            "low": record(chosen, "low", min),
+            "rain": record(chosen, "rain", max),
+            "gust": record(chosen, "gust", max),
+            "snow": record(chosen, "snow", max),
+            "sun": record(chosen, "sun", max),
+        },
+        "step": step, "series": rows,
+        "months": months(days),
+        "today": {
+            "high": record(same_day, "high", max),
+            "low": record(same_day, "low", min),
+            "usual_high": mean(v["high"] for v in same_day.values()),
+            "usual_low": mean(v["low"] for v in same_day.values()),
+        },
+    }
+
+
+# ----------------------------------------------------------------- web server
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        try:
+            if url.path == "/":
+                return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if url.path == "/api/stations":
+                stations = sorted(load_stations().values(), key=lambda s: s["name"])
+                return self.reply_json(200, stations)
+            if url.path == "/api/places":
+                return self.reply_json(200, find_places(query.get("q", "")))
+            if url.path == "/api/live":
+                return self.reply_json(200, live(query.get("id", "")))
+            if url.path == "/api/forecast":
+                return self.reply_json(200, forecast(query.get("id", "")))
+            if url.path == "/api/history":
+                match = re.fullmatch(r"(\d\d)-(\d\d)", query.get("today", ""))
+                now = dt.date.today()
+                today = (int(match[1]), int(match[2])) if match else (now.month, now.day)
+                return self.reply_json(
+                    200, history(query.get("id", ""), query.get("period", "all"), today,
+                                 query.get("extend") != "no"))
+            self.reply_json(404, {"error": "Page not found."})
+        except NotFound as error:
+            self.reply_json(404, {"error": str(error), "code": error.code})
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser went away
+        except OSError as error:
+            print("Download failed: %s" % error, file=sys.stderr, flush=True)
+            self.reply_json(502, {"error": "The weather service did not answer.", "code": "no_answer"})
+        except (ValueError, KeyError, zipfile.BadZipFile) as error:
+            print("Unexpected data: %r" % error, file=sys.stderr, flush=True)
+            self.reply_json(502, {"error": "The weather service sent unreadable data.", "code": "bad_data"})
+
+    def reply_json(self, status, data):
+        self.reply(status, json.dumps(data, default=str).encode(), "application/json")
+
+    def reply(self, status, body, kind):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Weather for any DWD station in Germany.")
+    parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 allows other devices to connect")
+    parser.add_argument("--port", type=int, default=8420)
+    parser.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    options = parser.parse_args()
+    try:
+        server = ThreadingHTTPServer((options.host, options.port), Handler)
+    except OSError as error:
+        sys.exit("Port %d cannot be opened (%s). Try: python3 weather.py --port %d"
+                 % (options.port, error.strerror, options.port + 1))
+    address = "http://localhost:%d" % options.port
+    print("Weather is running at %s  (press Ctrl+C to stop)" % address, flush=True)
+    threading.Thread(target=prepare_places, daemon=True).start()
+    if not options.no_browser:
+        webbrowser.open(address)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,34 @@
+# Weather stations in Germany
+
+A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choose one of about 490 stations and see:
+
+- the weather there now, and the temperature over the last 24 hours
+- DWD's forecast for the next days
+- the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
+- what each month is usually like
+
+Search for any German town or postal code to find the nearest stations. The page is in German and English, with a light and a dark mode.
+
+## Run it with Docker
+
+Save [compose.yaml](compose.yaml) and start it with `docker compose up -d`, or create a stack from it in Dockhand, Portainer or a similar tool. Then open `http://<your server>:8420`.
+
+A new image is built every week, so that it contains the latest fixes for Python and Alpine Linux. It is for 64-bit Intel and AMD processors.
+
+## Run it without Docker
+
+You need Python 3.9 or newer and nothing else:
+
+    python3 weather.py
+
+## Before you make it public
+
+The app is meant for your home network. It has no login and uses Python's simple web server, so do not open its port to the internet.
+
+## Where the data comes from
+
+- [Deutscher Wetterdienst](https://www.dwd.de): measurements, forecasts and daily records, from its [open data server](https://opendata.dwd.de)
+- [Bright Sky](https://brightsky.dev): live readings and forecasts of DWD in a convenient form
+- [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)): towns and postal codes
+
+Your server downloads the data and keeps a copy. What you type into the search is not sent to any of these services.

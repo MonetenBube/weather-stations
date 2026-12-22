@@ -1,0 +1,6 @@
+# Downloaded weather data and other local files
+/cache/
+/weather-stations.tar.gz
+/build-image.sh
+/.claude/
+__pycache__/
