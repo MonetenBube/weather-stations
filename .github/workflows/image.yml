@@ -47,10 +47,11 @@ jobs:
           get /api/stations | jq -e 'length > 300'
           get '/api/places?q=Paderborn' | jq -e '.[0].name == "Paderborn"'
           get '/api/live?id=03028' | jq -e '.current.temperature != null'
+          get '/api/live?id=03028' | jq -e '.day.yesterday.sum >= 0 and .day.yesterday.hours > 0'
           # One station may be out of order for a while, hardly all three.
           for id in 05800 01832 03379; do get "/api/live?id=$id"; done | jq -es 'any(.[]; .snow.depth != null)'
           get '/api/warnings?id=03028' | jq -e '.area == "Stadt Bad Lippspringe" and (.warnings | type == "array")'
-          get '/api/forecast?id=03028' | jq -e '(.days | length > 5) and (.days[1].hours | length > 20)'
+          get '/api/forecast?id=03028' | jq -e '(.days | length > 5) and (.days[1].hours | length > 20) and (.days[0].rains | length > 20)'
           get '/api/history?id=03028&period=all' | jq -e '.records.high.value > 30'
           get '/api/compare?id=03028&with=05800' | jq -e '[.sides[].typical.mean] | length == 2 and all(. != null)'
           docker exec weather python -V

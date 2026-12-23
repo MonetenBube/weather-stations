@@ -159,7 +159,9 @@ section { margin-top: 44px; }
 details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotate(180deg); }
 
 /* today's temperature against everything measured on this date */
-.scale { margin-top: 36px; }
+.scale, .day-so-far { margin-top: 36px; }
+.day-so-far .readings { margin-top: 12px; align-items: start; }
+.day-so-far .wet { color: var(--rain-text); }
 .scale .bar { position: relative; height: 12px; border-radius: 6px; background: var(--grid); margin: 36px 0 8px; }
 .scale .bar::before { content: ""; position: absolute; inset: 0; border-radius: 6px; background: var(--heat); opacity: .28; }
 .scale .usual { position: absolute; top: 0; bottom: 0; background: var(--band); border-radius: 6px; }
@@ -168,7 +170,7 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 .scale .pin span { position: absolute; bottom: 27px; left: 50%; transform: translateX(-50%); white-space: nowrap;
   font-size: 13px; font-weight: 600; }
 .scale .ends { display: flex; justify-content: space-between; gap: 16px; }
-.scale .ends div:last-child { text-align: right; }
+.scale .ends > div:last-child { text-align: right; }
 .scale b { font-size: 18px; font-weight: 600; }
 
 /* the coming days: temperature bars of all days share one scale */
@@ -373,6 +375,11 @@ a { color: inherit; }
         <p class="small quiet" id="scale-text"></p>
       </div>
 
+      <div class="day-so-far" id="day" hidden>
+        <h3 id="day-title"></h3>
+        <dl class="readings" id="day-list"></dl>
+      </div>
+
       <section id="warnings-section" hidden>
         <h2 data-t="warnings"></h2>
         <div class="warnings" id="warnings"></div>
@@ -521,6 +528,11 @@ const TEXT = {
     measured: (time, date) => `Measured at ${time}${date ? ` on ${date}` : ""}, German time`,
     wind: "Wind", windFrom: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"].map(d => `Wind from the ${d}`),
     humidity: "Humidity", dewPoint: "Dew point", gusts: "Gusts, last hour", rainHour: "Rain, last hour", pressure: "Air pressure",
+    rainDay: "Rain today", rainSnowDay: "Rain and snow today", soFar: "So far", expected: "Still expected",
+    byTime: time => `by ${time}`, snowKind: { all: "as snow", some: "partly as snow" }, noValues: "no values yet",
+    wholeDay: sum => `${sum} over the whole day`, untilMidnight: "until midnight", fullDay: "the whole day",
+    onlyHours: n => n === 1 ? "only 1 hour measured" : `only ${n} hours measured`,
+    snowSince: (from, to) => from === to ? `still ${to} cm since midnight` : `since midnight, from ${from} to\u00a0${to}\u00a0cm`,
     snowDepth: "Snow depth", noSnow: "No snow",
     snowChange: cm => cm ? `${number(Math.abs(cm), 0)} cm ${cm > 0 ? "more" : "less"} than the day before` : "Same as the day before",
     clouds: "Cloud cover", visibility: "Visibility", sunHour: "Sunshine, last hour",
@@ -624,6 +636,11 @@ const TEXT = {
     measured: (time, date) => `Gemessen ${date ? `am ${date} ` : ""}um ${time} Uhr deutscher Zeit`,
     wind: "Wind", windFrom: ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"].map(d => `Wind aus ${d}`),
     humidity: "Luft\u00adfeuchtig\u00adkeit", dewPoint: "Taupunkt", gusts: "Böen, letzte Stunde", rainHour: "Regen, letzte Stunde", pressure: "Luftdruck",
+    rainDay: "Regen heute", rainSnowDay: "Regen und Schnee heute", soFar: "Bisher", expected: "Noch erwartet",
+    byTime: time => `bis ${time} Uhr`, snowKind: { all: "als Schnee", some: "teils als Schnee" }, noValues: "noch keine Werte",
+    wholeDay: sum => `${sum} am ganzen Tag`, untilMidnight: "bis Mitternacht", fullDay: "ganzer Tag",
+    onlyHours: n => n === 1 ? "nur 1 Stunde gemessen" : `nur ${n} Stunden gemessen`,
+    snowSince: (from, to) => from === to ? `seit Mitternacht weiter ${to} cm` : `seit Mitternacht, von ${from} auf\u00a0${to}\u00a0cm`,
     snowDepth: "Schnee\u00adhöhe", noSnow: "Kein Schnee",
     snowChange: cm => cm ? `${number(Math.abs(cm), 0)} cm ${cm > 0 ? "mehr" : "weniger"} als am Vortag` : "Wie am Vortag",
     clouds: "Bewölkung", visibility: "Sichtweite", sunHour: "Sonne, letzte Stunde",
@@ -1048,7 +1065,7 @@ function choose(id, second = null) {
   showFavourites();
   if (other) return compareStations();
   showHeading();
-  for (const part of ["now", "scale", "forecast", "day-chart", "history", "months-section"]) $(part).hidden = true;
+  for (const part of ["now", "scale", "day", "forecast", "day-chart", "history", "months-section"]) $(part).hidden = true;
   notice("live-notice", T.loadingLive);
   notice("forecast-notice", T.loadingForecast);
   notice("history-notice", T.loadingHistory);
@@ -1235,21 +1252,22 @@ function windOf(reading) {
 
 /* The snow depth with an arrow for the change within a day. Many stations measure it only in the morning. */
 const ARROWS = { more: "M12 20V5M5.5 11.5 12 5l6.5 6.5", less: "M12 4v15M5.5 12.5 12 19l6.5-6.5", same: "M4 12h15M12.5 5.5 19 12l-6.5 6.5" };
+function arrowFor(change) {
+  const trend = change > 0 ? "more" : change < 0 ? "less" : "same", holder = el("span");
+  holder.innerHTML = `<svg class="trend ${trend}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[trend]}"/></svg>`;
+  return holder.firstChild;
+}
 function snowOf({ time, depth, before }) {
   const change = before == null ? null : Math.round(depth) - Math.round(before);
-  const parts = [number(depth, 0) + " cm"], trend = change > 0 ? "more" : change < 0 ? "less" : "same";
-  if (change != null) {
-    const arrow = el("span");
-    arrow.innerHTML = `<svg class="trend ${trend}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[trend]}"/></svg>`;
-    parts.push(arrow.firstChild, below(T.snowChange(change)));
-  }
+  const parts = [number(depth, 0) + " cm"];
+  if (change != null) parts.push(arrowFor(change), below(T.snowChange(change)));
   if (hoursOld({ timestamp: time }) > 3) parts.push(below(`${T.measuredWhen} ${dayTime(time)}`));
   return parts;
 }
 
 /* As few rows as possible, filled evenly. If one value would be left over, the gusts move below the wind. */
-function arrangeReadings() {
-  const list = $("readings"), count = list.children.length, most = Math.max(1, Math.floor((list.clientWidth + 24) / 154));
+function arrange(list) {
+  const count = list.children.length, most = Math.max(1, Math.floor((list.clientWidth + 24) / 154));
   if (!count || !list.clientWidth) return;
   const columns = n => Math.ceil(n / Math.ceil(n / most));
   const joined = columns(count) > 1 && count % columns(count) === 1 && count !== 3 && !!list.querySelector(".gusts-below");
@@ -1257,10 +1275,49 @@ function arrangeReadings() {
   list.classList.toggle("three", count === 3 && most < 3);  // these fit side by side even on a phone
   list.style.gridTemplateColumns = `repeat(${count === 3 ? 3 : columns(count - joined)}, minmax(0, 1fr))`;
 }
-new ResizeObserver(arrangeReadings).observe($("readings"));
+const arranger = new ResizeObserver(changes => changes.forEach(change => arrange(change.target)));
+arranger.observe($("readings"));
+arranger.observe($("day-list"));
+
+/* Rain and snow since midnight, what DWD still expects, and the day before. */
+function showDay() {
+  const day = liveData && liveData.day;
+  if (!day || !(day.rain || day.yesterday || day.snow)) { $("day").hidden = true; return; }
+  const { rain, yesterday, snow } = day, mm = v => number(v) + "\u00a0mm";
+  const cell = (label, value, ...notes) => el("div", {}, el("dt", { textContent: label }),
+    el("dd", {}, ...[value].flat(), below(notes.filter(Boolean).join(", "))));
+  const amount = v => el("span", { className: v >= 0.1 ? "wet" : "", textContent: mm(v) });
+  const few = (fell, hours) => hours - fell.hours > 2 ? T.onlyHours(fell.hours) : "";
+  const cells = [];
+
+  if (!rain) cells.push(cell(T.soFar, "–", T.noValues));
+  else {
+    const until = clock(rain.until);
+    cells.push(cell(T.soFar, amount(rain.sum), T.byTime(until), T.snowKind[rain.snow], few(rain, parseInt(until) || 24)));
+  }
+  const today = forecastData && forecastData.days.find(d => d.date === day.date && d.rains);
+  // The forecast takes over where the measurements end.
+  const coming = today ? today.rains.filter(r => r.rain != null && new Date(r.until) > (rain ? new Date(rain.until) : Date.now())) : [];
+  if (coming.length) {
+    const more = coming.reduce((sum, r) => sum + r.rain, 0);
+    cells.push(cell(T.expected, amount(more), rain ? T.wholeDay(mm(rain.sum + more)) : T.untilMidnight));
+  }
+  const from = snow && Math.round(snow.from), to = snow && Math.round(snow.to);
+  if (from || to) {
+    const sign = to > from ? "+" : to < from ? "" : "±";
+    cells.push(cell(T.snowDepth, [sign + number(to - from, 0) + "\u00a0cm", arrowFor(to - from)], T.snowSince(from, to)));
+  }
+  if (yesterday) cells.push(cell(T.yesterday, amount(yesterday.sum), few(yesterday, 24) || T.snowKind[yesterday.snow] || T.fullDay));
+
+  $("day-title").textContent = from || to || rain && rain.snow || yesterday && yesterday.snow ? T.rainSnowDay : T.rainDay;
+  $("day-list").replaceChildren(...cells);
+  $("day").hidden = false;
+  arrange($("day-list"));
+}
 
 function showLive() {
   const now = liveData.current;
+  showDay();
   if (!now || now.temperature == null) {
     $("now").hidden = $("day-chart").hidden = true;
     notice("live-notice", T.noLive);
@@ -1291,7 +1348,7 @@ function showLive() {
   $("readings").replaceChildren(...rows.map(([label, value, format]) =>
     el("div", { className: label === T.gusts ? "gusts" : "" }, el("dt", { textContent: label }), el("dd", {}, ...[format(value)].flat()))));
   $("now").hidden = false;
-  arrangeReadings();
+  arrange($("readings"));
 
   const hours = liveData.hours.map(h => ({ t: h.time, temperature: h.temperature }));
   $("day-chart").hidden = hours.filter(h => h.temperature != null).length < 3;
@@ -1381,6 +1438,7 @@ function dayName(iso) {
 
 function showForecast() {
   const { days, km, higher } = forecastData;
+  showDay();
   $("forecast").hidden = !days.length;
   notice("forecast-notice", days.length ? "" : T.noForecast);
   if (!days.length) return;
@@ -1695,6 +1753,8 @@ function showPairNow() {
     row(T.wind, r => { const { wind, from } = windOf(r); return wind == null ? null : [number(wind, 0) + " km/h", ...(from ? [below(from)] : [])]; }),
     plain(T.gusts, "wind_gust_speed_60", v => number(v, 0) + " km/h"),
     plain(T.rainHour, "precipitation_60", v => number(v) + " mm"),
+    [T.rainDay, ...pair.live.map(live => live && live.day).map(day => day && day.rain ? [number(day.rain.sum) + " mm",
+      ...(day.yesterday ? [below(`${T.yesterday}: ${number(day.yesterday.sum)} mm`)] : [])] : null)],
     [T.snowDepth, ...[0, 1].map(i => !snowy || !snows[i] ? null : snows[i].depth >= 1 ? snowOf(snows[i]) : T.noSnow)],
     plain(T.pressure, "pressure_msl", v => number(v, 0) + " hPa"),
     [T.sunrise, ...suns.map(s => clock(s.rise))],

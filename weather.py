@@ -362,8 +362,8 @@ def live(sid):
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     answer = brightsky("/current_weather", query)
     current = answer and answer["weather"]
-    answer = brightsky("/weather", dict(
-        query, date=(now - dt.timedelta(hours=24)).isoformat(), last_date=now.isoformat()))
+    answer = brightsky("/weather", dict(  # since yesterday's midnight
+        query, date=(now - dt.timedelta(hours=50)).isoformat(), last_date=now.isoformat()))
     hours = measured_hours(answer) if answer else []
 
     # A few stations, such as Zugspitze, send temperature only once an hour.
@@ -374,10 +374,47 @@ def live(sid):
             for field in ("wind_speed", "wind_direction", "wind_gust_speed", "precipitation", "sunshine"):
                 current[field + "_60"] = newest[field]
     asking.join(5)
+    depth = found.get("snow")
+    depths = depth.pop("depths") if depth else {}
     return {
         "current": current,
-        "hours": [{"time": h["timestamp"], "temperature": h["temperature"]} for h in hours],
-        "snow": found.get("snow"),
+        "hours": [{"time": h["timestamp"], "temperature": h["temperature"]} for h in hours
+                  if dt.datetime.fromisoformat(h["timestamp"]) >= now - dt.timedelta(hours=24)],
+        "snow": depth,
+        "day": day_so_far(answer["weather"][-1]["timestamp"], hours, depths, now) if answer and answer["weather"] else None,
+    }
+
+
+def day_so_far(german_time, hours, depths, now):
+    """Rain and snow since midnight in German time, and the rain of the whole day before."""
+    midnight = now.astimezone(dt.datetime.fromisoformat(german_time).tzinfo).replace(hour=0, minute=0, second=0)
+    today = midnight.date()
+    since = [t for t in depths if t > midnight]
+    before = next((depths[t] for t in (midnight, midnight - dt.timedelta(hours=1)) if t in depths), None)
+    return {
+        "date": today,
+        "rain": rain_of(today, hours),
+        "yesterday": rain_of(today - dt.timedelta(days=1), hours),
+        "snow": {"time": max(since).isoformat(), "from": before, "to": depths[max(since)]}
+                if since and before is not None else None,
+    }
+
+
+def rain_of(day, hours):
+    """The rain that was measured on a day, melted snow included, or None."""
+    fell = {}
+    for hour in hours:
+        end = dt.datetime.fromisoformat(hour["timestamp"])  # the values describe the hour before
+        if (end - dt.timedelta(hours=1)).date() == day and hour["precipitation"] is not None:
+            fell[end] = hour
+    if not fell:
+        return None
+    kinds = {h["condition"] for h in fell.values() if h["precipitation"]} & {"rain", "sleet", "snow"}
+    return {
+        "sum": round(sum(h["precipitation"] for h in fell.values()), 1),
+        "until": max(fell).isoformat(),
+        "hours": len(fell),
+        "snow": None if kinds <= {"rain"} else "all" if kinds == {"snow"} else "some",
     }
 
 
@@ -436,7 +473,8 @@ def snow(sid):
             break
     if not newest:
         return None
-    return {"time": newest.isoformat(), "depth": depths[newest], "before": depths[before] if before else None}
+    return {"time": newest.isoformat(), "depth": depths[newest], "before": depths[before] if before else None,
+            "depths": {t: depth for t, depth in depths.items() if now - 2 * day <= t <= now}}
 
 
 # ------------------------------------------------------------------- warnings
@@ -523,6 +561,8 @@ def forecast(sid):
             "icon": day_icon([h for at, h in hours if 6 <= at <= 21], before, sum(rain)),
             "hours": coming_hours(times, day, now),
         })
+        if day == today:  # hour by hour, to add what is still missing to what was measured
+            days[-1]["rains"] = [{"until": h["timestamp"], "rain": h["precipitation"]} for h in before]
     return {"days": days, "km": round(distance(station, source), 1),
             "higher": round(source["height"] - station["height"])}
 
