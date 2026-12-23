@@ -596,6 +596,7 @@ async function getJSON(url) {
 }
 
 /* ---- station picker ---- */
+const asked = { live: 0, forecast: 0 };  // when each was last asked for
 let stations = [], chosen = null, period = "all", liveData = null, forecastData = null, historyData = null;
 const ENGLISH = { munich: "munchen", cologne: "koln", nuremberg: "nurnberg", hanover: "hannover", bavaria: "bayern",
   saxony: "sachsen", hesse: "hessen", thuringia: "thuringen", "lower saxony": "niedersachsen",
@@ -773,13 +774,18 @@ function notice(id, text) { $(id).textContent = text || ""; $(id).hidden = !text
 const skyName = icon => (icon || "").replace(/^partly-cloudy-.*/, "partly").replace(/^clear-.*/, "clear");
 const condition = icon => T.conditions[skyName(icon)] || "";
 
+const hoursOld = reading => (Date.now() - new Date(reading.timestamp)) / 3600000;
+
 async function loadLive() {
   const id = chosen;
+  asked.live = Date.now();
   try {
     const data = await getJSON("/api/live?id=" + id);
     if (id !== chosen) return;
+    const same = JSON.stringify(data) === JSON.stringify(liveData);
     liveData = data;
-    showLive();
+    // Nothing new: leave the chart alone, someone may be pointing at it.
+    if (!same || !data.current || hoursOld(data.current) > 3) showLive();
   } catch (error) {
     if (id !== chosen) return;
     if (!liveData) notice("live-notice", error.message);
@@ -793,7 +799,7 @@ function showLive() {
     notice("live-notice", T.noLive);
     return showScale();
   }
-  const age = (Date.now() - new Date(now.timestamp)) / 3600000;
+  const age = hoursOld(now);
   notice("live-notice", age > 3 ? T.outdated(Math.round(age)) : "");
   $("temperature").textContent = T.celsius(now.temperature);
   $("temperature").style.color = heat(now.temperature);
@@ -872,6 +878,7 @@ let allDays = false;  // stays as chosen when the station changes or new values 
 
 async function loadForecast() {
   const id = chosen;
+  asked.forecast = Date.now();
   try {
     const data = await getJSON("/api/forecast?id=" + id);
     if (id !== chosen) return;
@@ -1242,7 +1249,16 @@ addEventListener("resize", () => {
   clearTimeout(resizing);
   resizing = setTimeout(() => Object.keys(charts).forEach(draw), 120);
 });
-setInterval(() => { if (chosen && !document.hidden) { loadLive(); loadForecast(); } }, 10 * 60 * 1000);
+// DWD sends new readings about every half hour, but not always at the same minute.
+// A page in the background asks for nothing and catches up when it is opened again.
+function refresh() {
+  if (!chosen || document.hidden) return;
+  const due = (time, minutes) => Date.now() - time >= minutes * 60000;
+  if (due(asked.live, 2)) loadLive();
+  if (due(asked.forecast, 10)) loadForecast();
+}
+setInterval(refresh, 15000);
+document.addEventListener("visibilitychange", refresh);
 
 getJSON("/api/stations").then(list => {
   stations = list.map(s => ({ ...s, visible: true, plain: words(fold(s.name + " " + s.state)), spelled: words(spell(s.name + " " + s.state)) }));
