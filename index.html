@@ -119,6 +119,12 @@ section { margin-top: 44px; }
 .readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 24px; margin: 0; }
 .readings dt, .records dt { color: var(--ink-2); font-size: 13px; }
 .readings dd { margin: 0; font-size: 18px; font-weight: 600; }
+.readings dd .small { font-weight: 400; }
+.readings.three { column-gap: 12px; align-items: end; }
+.readings.joined .gusts, .readings:not(.joined) .gusts-below { display: none; }
+.trend { width: 17px; height: 17px; margin-left: 5px; vertical-align: -2px; fill: none; stroke: var(--ink-2); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.trend.more { stroke: var(--rain-text); }
+.trend.less { stroke: var(--t5); }
 .notice { border-left: 3px solid var(--axis); padding: 2px 0 2px 12px; margin-top: 16px; max-width: 65ch; }
 
 /* official warnings: one line each, the details open on a tap */
@@ -268,6 +274,7 @@ tbody th { font-weight: 500; }
 footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--grid); max-width: 75ch; }
 a { color: inherit; }
 
+@media (max-width: 1100px) { .now { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .picker { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--grid); }
@@ -276,7 +283,6 @@ a { color: inherit; }
   #list.short { max-height: none; }
   main { padding-top: 24px; }
   #favourites { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .now { grid-template-columns: minmax(0, 1fr); }
   .records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
@@ -515,12 +521,14 @@ const TEXT = {
     measured: (time, date) => `Measured at ${time}${date ? ` on ${date}` : ""}, German time`,
     wind: "Wind", windFrom: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"].map(d => `Wind from the ${d}`),
     humidity: "Humidity", dewPoint: "Dew point", gusts: "Gusts, last hour", rainHour: "Rain, last hour", pressure: "Air pressure",
+    snowDepth: "Snow depth", noSnow: "No snow",
+    snowChange: cm => cm ? `${number(Math.abs(cm), 0)} cm ${cm > 0 ? "more" : "less"} than the day before` : "Same as the day before",
     clouds: "Cloud cover", visibility: "Visibility", sunHour: "Sunshine, last hour",
     forecast: "Forecast", loadingForecast: "Loading the forecast…", noForecast: "DWD has no forecast for this station at the moment.",
     forecastText: "DWD’s forecast for this station. Choose a day to see it hour by hour. The percentage is the highest chance of any rain or snow during the day, and snow counts as the water it melts to.",
     laterDays: "The later days are less certain.", moreDays: n => n === 1 ? "Show 1 more day" : `Show ${n} more days`, fewerDays: "Show fewer days",
     forecastAway: (km, height) => `It is made for a place ${km} km away, ${height}.`,
-    today: "Today", tomorrow: "Tomorrow", day: "Day", weather: "Weather", lowHigh: "Lowest and highest, °C",
+    yesterday: "Yesterday", today: "Today", tomorrow: "Tomorrow", day: "Day", weather: "Weather", lowHigh: "Lowest and highest, °C",
     rainAndSnow: "Rain or snow, mm", gustsUnit: "Gusts, km/h",
     hourly: day => `${day}, hour by hour`,
     favourites: "Favourites", addFavourite: name => `Add ${name} to the favourites`, dropFavourite: name => `Remove ${name} from the favourites`,
@@ -615,13 +623,15 @@ const TEXT = {
     outdated: hours => `Diese Station hat sich zuletzt vor ${hours} Stunden gemeldet. Die Messwerte sind also nicht mehr aktuell.`,
     measured: (time, date) => `Gemessen ${date ? `am ${date} ` : ""}um ${time} Uhr deutscher Zeit`,
     wind: "Wind", windFrom: ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"].map(d => `Wind aus ${d}`),
-    humidity: "Luft\u00adfeuchtigkeit", dewPoint: "Taupunkt", gusts: "Böen, letzte Stunde", rainHour: "Regen, letzte Stunde", pressure: "Luftdruck",
+    humidity: "Luft\u00adfeuchtig\u00adkeit", dewPoint: "Taupunkt", gusts: "Böen, letzte Stunde", rainHour: "Regen, letzte Stunde", pressure: "Luftdruck",
+    snowDepth: "Schnee\u00adhöhe", noSnow: "Kein Schnee",
+    snowChange: cm => cm ? `${number(Math.abs(cm), 0)} cm ${cm > 0 ? "mehr" : "weniger"} als am Vortag` : "Wie am Vortag",
     clouds: "Bewölkung", visibility: "Sichtweite", sunHour: "Sonne, letzte Stunde",
     forecast: "Vorhersage", loadingForecast: "Die Vorhersage wird geladen …", noForecast: "Der DWD hat für diese Station gerade keine Vorhersage.",
     forecastText: "Vorhersage des DWD für diese Station. Wähle einen Tag, um ihn Stunde für Stunde zu sehen. Die Prozentzahl ist die höchste Wahrscheinlichkeit für Regen oder Schnee an diesem Tag, Schnee zählt als Schmelzwasser.",
     laterDays: "Die späteren Tage sind unsicherer.", moreDays: n => n === 1 ? "1 weiteren Tag anzeigen" : `${n} weitere Tage anzeigen`, fewerDays: "Weniger Tage anzeigen",
     forecastAway: (km, height) => `Sie gilt für einen Ort in ${km} km Entfernung, ${height}.`,
-    today: "Heute", tomorrow: "Morgen", day: "Tag", weather: "Wetter", lowHigh: "Tiefst- und Höchstwert, °C",
+    yesterday: "Gestern", today: "Heute", tomorrow: "Morgen", day: "Tag", weather: "Wetter", lowHigh: "Tiefst- und Höchstwert, °C",
     rainAndSnow: "Regen oder Schnee, mm", gustsUnit: "Böen, km/h",
     hourly: day => `${day}, Stunde für Stunde`,
     favourites: "Favoriten", addFavourite: name => `${name} zu den Favoriten hinzufügen`, dropFavourite: name => `${name} aus den Favoriten entfernen`,
@@ -1118,11 +1128,11 @@ function eventName(event) {
   return name[0].toUpperCase() + name.slice(1);
 }
 
-/* "today 22:00", "Saturday 06:00": warnings never reach further than a few days. */
+/* "yesterday 07:00", "today 22:00", "Saturday 06:00": warnings never reach further than a few days. */
 const germanDay = time => new Date(time).toLocaleDateString("en-CA", { timeZone: ZONE });
 function dayTime(iso) {
   const days = Math.round((asDate(germanDay(iso)) - asDate(germanDay(Date.now()))) / 86400000);
-  const day = days === 0 ? T.today.toLowerCase() : days === 1 ? T.tomorrow.toLowerCase()
+  const day = days === 0 ? T.today.toLowerCase() : days === 1 ? T.tomorrow.toLowerCase() : days === -1 ? T.yesterday.toLowerCase()
     : days > 1 && days < 7 ? new Date(iso).toLocaleDateString(T.locale, { weekday: "long", timeZone: ZONE })
     : longDate(germanDay(iso));
   return T.dayTime(day, clock(iso));
@@ -1223,6 +1233,32 @@ function windOf(reading) {
   return { wind, from: from == null || !wind ? "" : T.windFrom[Math.round(from / 45) % 8] };
 }
 
+/* The snow depth with an arrow for the change within a day. Many stations measure it only in the morning. */
+const ARROWS = { more: "M12 20V5M5.5 11.5 12 5l6.5 6.5", less: "M12 4v15M5.5 12.5 12 19l6.5-6.5", same: "M4 12h15M12.5 5.5 19 12l-6.5 6.5" };
+function snowOf({ time, depth, before }) {
+  const change = before == null ? null : Math.round(depth) - Math.round(before);
+  const parts = [number(depth, 0) + " cm"], trend = change > 0 ? "more" : change < 0 ? "less" : "same";
+  if (change != null) {
+    const arrow = el("span");
+    arrow.innerHTML = `<svg class="trend ${trend}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[trend]}"/></svg>`;
+    parts.push(arrow.firstChild, below(T.snowChange(change)));
+  }
+  if (hoursOld({ timestamp: time }) > 3) parts.push(below(`${T.measuredWhen} ${dayTime(time)}`));
+  return parts;
+}
+
+/* As few rows as possible, filled evenly. If one value would be left over, the gusts move below the wind. */
+function arrangeReadings() {
+  const list = $("readings"), count = list.children.length, most = Math.max(1, Math.floor((list.clientWidth + 24) / 154));
+  if (!count || !list.clientWidth) return;
+  const columns = n => Math.ceil(n / Math.ceil(n / most));
+  const joined = columns(count) > 1 && count % columns(count) === 1 && count !== 3 && !!list.querySelector(".gusts-below");
+  list.classList.toggle("joined", joined);
+  list.classList.toggle("three", count === 3 && most < 3);  // these fit side by side even on a phone
+  list.style.gridTemplateColumns = `repeat(${count === 3 ? 3 : columns(count - joined)}, minmax(0, 1fr))`;
+}
+new ResizeObserver(arrangeReadings).observe($("readings"));
+
 function showLive() {
   const now = liveData.current;
   if (!now || now.temperature == null) {
@@ -1237,21 +1273,25 @@ function showLive() {
   $("condition").textContent = condition(now.icon);
   $("measured").textContent = T.measured(clock(now.timestamp), age > 20 ? longDate(now.timestamp.slice(0, 10)) : "");
 
-  const { wind, from } = windOf(now);
+  const { wind, from } = windOf(now), gusts = now.wind_gust_speed_60, speed = v => number(v, 0) + "\u00a0km/h";
+  const gustsBelow = below(`${T.gusts}: ${speed(gusts)}`);
+  gustsBelow.classList.add("gusts-below");
   const rows = [
     [T.humidity, now.relative_humidity, T.percent],
     [T.dewPoint, now.dew_point, degrees],
-    [from || T.wind, wind, v => number(v, 0) + " km/h"],
-    [T.gusts, now.wind_gust_speed_60, v => number(v, 0) + " km/h"],
+    [from || T.wind, wind, v => [speed(v), ...(gusts == null ? [] : [gustsBelow])]],
+    [T.gusts, gusts, speed],
     [T.rainHour, now.precipitation_60, v => number(v) + " mm"],
     [T.pressure, now.pressure_msl, v => number(v, 0) + " hPa"],
     [T.clouds, now.cloud_cover, T.percent],
     [T.visibility, now.visibility, v => v < 1000 ? number(v, 0) + " m" : number(v / 1000, 0) + " km"],
     [T.sunHour, now.sunshine_60, v => number(v, 0) + " min"],
+    [T.snowDepth, liveData.snow && liveData.snow.depth >= 1 ? liveData.snow : null, snowOf],
   ].filter(row => row[1] != null);
   $("readings").replaceChildren(...rows.map(([label, value, format]) =>
-    el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: format(value) }))));
+    el("div", { className: label === T.gusts ? "gusts" : "" }, el("dt", { textContent: label }), el("dd", {}, ...[format(value)].flat()))));
   $("now").hidden = false;
+  arrangeReadings();
 
   const hours = liveData.hours.map(h => ({ t: h.time, temperature: h.temperature }));
   $("day-chart").hidden = hours.filter(h => h.temperature != null).length < 3;
@@ -1645,6 +1685,7 @@ function showPairNow() {
     return [...here.flatMap(w => [el("div", { textContent: w.name }), below(w.when)]),
       ...(others.length ? [below(elsewhereText(others, here.length > 0, two[i]))] : here.length ? [] : [T.noWarnings])];
   };
+  const snows = pair.live.map(live => live && live.snow), snowy = snows.some(s => s && s.depth >= 1);
   pairTable("pair-now", [
     row(T.temperature, r => { const node = el("div", { className: "big", textContent: T.celsius(r.temperature) }); node.style.color = heat(r.temperature); return node; }),
     row(T.weather, r => condition(r.icon) ? skyIcon(r.icon) : null),
@@ -1654,6 +1695,7 @@ function showPairNow() {
     row(T.wind, r => { const { wind, from } = windOf(r); return wind == null ? null : [number(wind, 0) + " km/h", ...(from ? [below(from)] : [])]; }),
     plain(T.gusts, "wind_gust_speed_60", v => number(v, 0) + " km/h"),
     plain(T.rainHour, "precipitation_60", v => number(v) + " mm"),
+    [T.snowDepth, ...[0, 1].map(i => !snowy || !snows[i] ? null : snows[i].depth >= 1 ? snowOf(snows[i]) : T.noSnow)],
     plain(T.pressure, "pressure_msl", v => number(v, 0) + " hPa"),
     [T.sunrise, ...suns.map(s => clock(s.rise))],
     [T.sunset, ...suns.map(s => clock(s.set))],

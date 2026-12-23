@@ -11,12 +11,13 @@ Needs Python 3.9 or newer and an internet connection, nothing else.
 
 Data:  Deutscher Wetterdienst (DWD) open data
        - live readings, warnings and forecast through https://brightsky.dev
-       - daily history from https://opendata.dwd.de (Climate Data Center)
+       - snow depth and daily history from https://opendata.dwd.de
        GeoNames (https://www.geonames.org, CC BY 4.0): where towns and postal codes are
 Downloads are kept in the "cache" folder next to this file; it is safe to delete.
 """
 import argparse
 import calendar
+import csv
 import datetime as dt
 import http.client
 import io
@@ -41,6 +42,7 @@ HERE = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get("WEATHER_CACHE", HERE / "cache"))
 CDC = "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate"
 DWD = CDC + "/daily/kl"
+REPORTS = "https://opendata.dwd.de/weather/weather_reports"
 BRIGHTSKY = "https://api.brightsky.dev"
 
 HOUR, DAY = 3600, 86400
@@ -353,6 +355,9 @@ def measured_hours(answer):
 
 def live(sid):
     get_station(sid)
+    found = {}  # the snow depth comes from another server, which must not hold up the rest
+    asking = threading.Thread(target=lambda: found.update(snow=snow(sid)), daemon=True)
+    asking.start()
     query = {"dwd_station_id": sid, "tz": "Europe/Berlin"}
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     answer = brightsky("/current_weather", query)
@@ -368,10 +373,70 @@ def live(sid):
             current = dict(newest)
             for field in ("wind_speed", "wind_direction", "wind_gust_speed", "precipitation", "sunshine"):
                 current[field + "_60"] = newest[field]
+    asking.join(5)
     return {
         "current": current,
         "hours": [{"time": h["timestamp"], "temperature": h["temperature"]} for h in hours],
+        "snow": found.get("snow"),
     }
+
+
+def report_names():
+    """What DWD calls its stations in the hourly reports: {id: name}."""
+    table = cached_download(REPORTS + "/stationlist_synoptic_germany.csv", "reports.csv", DAY).decode("utf-8")
+    return {row["#ID"].zfill(5): row["Kennung"] for row in csv.DictReader(io.StringIO(table), delimiter=";")}
+
+
+def hourly_snow(sid):
+    """The snow depths in the reports of the last 24 hours: {time: cm}. Many stations measure only at 06:00 UTC."""
+    name = report_names().get(sid)
+    if not name:
+        return {}
+    name = name.ljust(5, "_")
+    try:
+        table = cached_download("%s/poi/%s-BEOB.csv" % (REPORTS, name), "report_%s.csv" % name, 10 * 60)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:  # a few stations are not in the reports
+            return {}
+        raise
+    rows = list(csv.reader(io.StringIO(table.decode("latin1")), delimiter=";"))
+    column = rows[0].index("total_snow_depth")
+    depths = {}
+    for row in rows[3:]:  # after the names, the units and the German names
+        if len(row) > column and re.fullmatch(r"\d+(,\d+)?", row[column]):
+            taken = dt.datetime.strptime(row[0] + row[1], "%d.%m.%y%H:%M").replace(tzinfo=dt.timezone.utc)
+            depths[taken] = float(row[column].replace(",", "."))
+    return depths
+
+
+def daily_snow(sid):
+    """The snow depths in the daily values, which are measured at 06:00 UTC and published a day later: {time: cm}."""
+    if sid not in recent_files():
+        return {}
+    return {dt.datetime.combine(day, dt.time(6), dt.timezone.utc): values["snow"]
+            for day, values in parse_daily(recent_archive(sid)).items() if values["snow"] is not None}
+
+
+def snow(sid):
+    """The newest snow depth of the last three days, and the one a day before it.
+
+    None if there is none. That must not keep the other readings from being shown, so errors end here.
+    """
+    now, day = dt.datetime.now(dt.timezone.utc), dt.timedelta(days=1)
+    depths, newest, before = {}, None, None
+    for source in (hourly_snow, daily_snow):
+        try:
+            depths = {**source(sid), **depths}
+        except (OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile) as error:
+            print("No snow depth from %s for %s: %r" % (source.__name__, sid, error), file=sys.stderr, flush=True)
+        newest = max((t for t in depths if now - 3 * day <= t <= now), default=None)
+        before = newest and min((t for t in depths if abs(newest - day - t) <= day / 8),
+                                key=lambda t: abs(newest - day - t), default=None)
+        if before:
+            break
+    if not newest:
+        return None
+    return {"time": newest.isoformat(), "depth": depths[newest], "before": depths[before] if before else None}
 
 
 # ------------------------------------------------------------------- warnings

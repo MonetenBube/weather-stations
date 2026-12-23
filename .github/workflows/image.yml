@@ -41,12 +41,14 @@ jobs:
           docker run -d --name weather --security-opt no-new-privileges:true -p 8420:8420 "$IMAGE:latest"
           trap 'docker logs weather' EXIT
           get() { curl -sSf --max-time 60 --retry 6 --retry-delay 10 --retry-all-errors "http://localhost:8420$1"; }
-          get / | grep -q '<title>'
+          get / | grep -c '<title>'
           get /icon.png | cmp - icon.png
           get '/manifest.webmanifest?lang=de' | jq -e '.icons[0].src == "/icon.png"'
           get /api/stations | jq -e 'length > 300'
           get '/api/places?q=Paderborn' | jq -e '.[0].name == "Paderborn"'
           get '/api/live?id=03028' | jq -e '.current.temperature != null'
+          # One station may be out of order for a while, hardly all three.
+          for id in 05800 01832 03379; do get "/api/live?id=$id"; done | jq -es 'any(.[]; .snow.depth != null)'
           get '/api/warnings?id=03028' | jq -e '.area == "Stadt Bad Lippspringe" and (.warnings | type == "array")'
           get '/api/forecast?id=03028' | jq -e '(.days | length > 5) and (.days[1].hours | length > 20)'
           get '/api/history?id=03028&period=all' | jq -e '.records.high.value > 30'

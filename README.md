@@ -3,6 +3,7 @@
 A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choose one of about 490 stations and see:
 
 - the weather there now, and the temperature over the last 24 hours
+- how deep the snow is, if there is any, and whether it has become more or less within a day
 - DWD's official weather warnings for the municipality, with a note if they are only for places higher or lower than the station
 - DWD's forecast for the next days, and each day hour by hour
 - the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
