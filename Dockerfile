@@ -1,6 +1,12 @@
 # Weather stations in Germany as a single image. See compose.yaml for how to use it.
 FROM python:3.14-alpine
 
+# Alpine's newest security fixes, which often come before a new Python image.
+# The app needs nothing but Python itself, so pip goes.
+RUN apk upgrade --no-cache \
+  && pip uninstall --yes --root-user-action=ignore pip \
+  && rm -r /usr/local/lib/python3*/ensurepip
+
 WORKDIR /app
 COPY weather.py index.html ./
 
