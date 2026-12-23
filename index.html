@@ -122,7 +122,13 @@ section { margin-top: 44px; }
 .notice { border-left: 3px solid var(--axis); padding: 2px 0 2px 12px; margin-top: 16px; max-width: 65ch; }
 
 /* official warnings: one line each, the details open on a tap */
-.warnings { margin-top: 20px; max-width: 75ch; }
+.warnings { margin-top: 14px; max-width: 75ch; }
+#warnings-section { scroll-margin-top: 64px; }
+/* the short line at the top that leads to them */
+#warning-hint { display: flex; align-items: center; gap: 8px; max-width: 100%; margin: 10px 0 0; padding: 4px 0; border: 0; background: none; text-align: left; }
+#warning-hint .sign svg { width: 20px; height: 20px; }
+#warning-hint:hover b { text-decoration: underline; }
+#warning-hint b { font-weight: 600; }
 .warnings details { margin: 0; }
 .warnings summary { width: auto; color: inherit; font-size: inherit; list-style: none; }
 .warnings summary::-webkit-details-marker { display: none; }
@@ -132,6 +138,7 @@ section { margin-top: 44px; }
 .warning summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) 16px; gap: 0 12px; align-items: center; padding: 9px 14px 9px 12px; }
 .sign svg { display: block; width: 24px; height: 24px; }
 .elsewhere > summary .sign svg { width: 18px; height: 18px; }
+#warning-hint .turn { width: 12px; height: 12px; }
 .sign .area { fill: var(--level); stroke: var(--level); stroke-width: 2.5; stroke-linejoin: round; }
 .sign .bang { fill: none; stroke: #191919; stroke-width: 2.2; stroke-linecap: round; }
 .sign.dark-level .bang { stroke: #fff; }
@@ -287,6 +294,7 @@ a { color: inherit; }
   .forecast thead .day > :nth-child(2) { font-size: 0; }  /* the symbols speak for themselves */
 }
 @media (max-width: 480px) {
+  #warning-hint .small { display: none; }
   .pair th, .pair td { padding-right: 8px; }
   .pair tr > :first-child { width: 27%; }
   .pair .day-cell { gap: 0 6px; }
@@ -338,7 +346,7 @@ a { color: inherit; }
       <p class="quiet" id="place"></p>
       <p class="small quiet" id="sun"></p>
 
-      <div class="warnings" id="warnings" role="region" data-t-label="warnings" hidden></div>
+      <button id="warning-hint" type="button" hidden></button>
 
       <div id="live-block">
         <p class="notice" id="live-notice" hidden></p>
@@ -358,6 +366,11 @@ a { color: inherit; }
         <div class="ends"><div id="scale-low"></div><div id="scale-high"></div></div>
         <p class="small quiet" id="scale-text"></p>
       </div>
+
+      <section id="warnings-section" hidden>
+        <h2 data-t="warnings"></h2>
+        <div class="warnings" id="warnings"></div>
+      </section>
 
       <section>
         <h2 data-t="forecast"></h2>
@@ -1170,7 +1183,16 @@ function showWarnings() {
   if (current.length) box.append(el("p", { className: "small quiet" }, T.warningsBy(warningData.area) + " ",
     el("a", { href: "https://www.dwd.de/DE/wetter/warnungen_gemeinden/warnWetter_node.html", target: "_blank", rel: "noopener", textContent: T.warningsMap })));
   if (failed) box.append(el("p", { className: "small quiet", textContent: T.warningsFailed }));
-  box.hidden = !box.hasChildNodes();
+  $("warnings-section").hidden = !box.hasChildNodes();
+
+  // At the top only a line about what matters at the station itself.
+  const names = [...new Set(here.map(w => w.name))].join(", "), hint = $("warning-hint");
+  hint.hidden = !here.length && !failed;
+  if (hint.hidden) return;
+  hint.innerHTML = TURN;
+  hint.prepend(...(here.length ? [sign(Math.max(...here.map(w => w.level))), el("b", { textContent: names })] : []),
+    el("span", { className: "small quiet", textContent: here.length === 1 ? here[0].when : "" }));
+  if (!here.length) hint.prepend(el("span", { className: "quiet", textContent: `${T.warnings}: ${T.warningsUnknown}` }));
 }
 
 /* ---- the weather now ---- */
@@ -1879,6 +1901,10 @@ $("nearest").addEventListener("click", findNearest);
 $("nearest").hidden = !isSecureContext;  // browsers only share a location over https or on localhost
 $("more-days").addEventListener("click", () => { allDays = !allDays; showForecast(); });
 $("pair-more-days").addEventListener("click", () => { allDays = !allDays; showPairForecast(); });
+$("warning-hint").addEventListener("click", () => {
+  $("warnings-section").scrollIntoView();
+  $("warnings").querySelector("summary")?.focus({ preventScroll: true });
+});
 $("compare").addEventListener("click", startPicking);
 $("stop-picking").addEventListener("click", () => { picking = false; showPicking(); });
 $("end-comparison").addEventListener("click", () => choose(chosen));
