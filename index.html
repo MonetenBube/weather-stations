@@ -256,6 +256,17 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; }
 .plot { position: relative; margin-top: 8px; }
+.plot svg.choosable { cursor: pointer; }
+.plot svg:focus:not(:focus-visible) { outline: none; }
+.stepper { display: flex; align-items: center; gap: 6px; }
+.stepper button { width: 40px; height: 36px; padding: 0; display: grid; place-items: center; border: 1px solid var(--axis); border-radius: 8px; background: none; }
+.stepper button:hover:enabled { background: var(--select); }
+.stepper button:disabled { opacity: .35; cursor: default; }
+.stepper svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.stepper output { min-width: 5ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+#rain-months .chart-head { align-items: center; }
+#rain-months .legend { margin-top: 10px; }
+#rain-months-text { margin-top: 4px; }
 .plot svg { display: block; width: 100%; touch-action: pan-y; }
 .plot text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .plot text.mark { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--page); stroke-width: 4px; }
@@ -431,6 +442,18 @@ a { color: inherit; }
               <div class="plot"></div>
               <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
             </div>
+            <div class="chart" id="rain-months" hidden>
+              <div class="chart-head"><h3 data-t="rainMonths"></h3>
+                <div class="stepper">
+                  <button type="button" id="year-before" data-t-label="yearBefore"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+                  <output id="rain-year"></output>
+                  <button type="button" id="year-after" data-t-label="yearAfter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+                </div></div>
+              <p class="small quiet" id="rain-months-text"></p>
+              <div class="legend"><span><i style="background:var(--rain);height:10px;width:10px;border-radius:2px"></i><span data-t="rain"></span></span><span id="usual-key"><i style="background:var(--ink)"></i><span data-t="usualAmount"></span></span></div>
+              <div class="plot"></div>
+              <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
+            </div>
           </div>
         </div>
       </section>
@@ -593,6 +616,11 @@ const TEXT = {
     at: name => `At ${name}`, since: year => `Measured since ${year}`,
     temperatureTitle: { day: "Highest and lowest temperature of each day, °C", month: "Highest and lowest temperature of each month, °C", year: "Highest and lowest temperature of each year, °C" },
     rainTitle: { day: "Rain and melted snow per day, mm", month: "Rain and melted snow per month, mm", year: "Rain and melted snow per year, mm" },
+    rainMonths: "Rain and melted snow month by month, mm", yearBefore: "Previous year", yearAfter: "Next year",
+    usualAmount: "Usual amount", usually: "Usual", most: "Most", least: "Least", chooseYear: "Click to see its months", chooseAbove: "Click a year in the graph above to see its months.",
+    rainOfYear: (sum, year, share, until) => `${sum} mm ${until ? `in ${year} up to ${until}` : `in ${year}`}${share == null ? "" : `, ${
+      share ? `${Math.abs(share)}% ${share > 0 ? "more" : "less"} than usual` : "about the usual amount"}${until ? " by that day" : ""}`}.`,
+    rainYearGaps: year => `Too many days are missing in ${year} for a total of the year.`,
     highest: "Highest", lowest: "Lowest", average: "Average", dayAverage: "Day’s average", rain: "Rain",
     measuredAt: name => `Measured at ${name}`, missing: (n, all) => `${n} of ${all} days missing`, upTo: date => `Up to ${date}`,
     noValue: "No value", arrowKeys: "Use the arrow keys to read single values.",
@@ -701,6 +729,11 @@ const TEXT = {
     at: name => `Station ${name}`, since: year => `Gemessen seit ${year}`,
     temperatureTitle: { day: "Höchste und tiefste Temperatur pro Tag in °C", month: "Höchste und tiefste Temperatur pro Monat in °C", year: "Höchste und tiefste Temperatur pro Jahr in °C" },
     rainTitle: { day: "Regen und geschmolzener Schnee pro Tag in mm", month: "Regen und geschmolzener Schnee pro Monat in mm", year: "Regen und geschmolzener Schnee pro Jahr in mm" },
+    rainMonths: "Regen und geschmolzener Schnee nach Monaten in mm", yearBefore: "Voriges Jahr", yearAfter: "Nächstes Jahr",
+    usualAmount: "Übliche Menge", usually: "Üblich", most: "Höchstwert", least: "Tiefstwert", chooseYear: "Klick zeigt die Monate", chooseAbove: "Klick oben auf ein Jahr, um seine Monate zu sehen.",
+    rainOfYear: (sum, year, share, until) => `${sum} mm ${until ? `im Jahr ${year} bis zum ${until}` : `im Jahr ${year}`}${share == null ? "" : `, ${
+      share ? `${Math.abs(share)} % ${share > 0 ? "mehr" : "weniger"} als ${until ? "bis dahin " : ""}üblich` : `etwa so viel wie ${until ? "bis dahin " : ""}üblich`}`}.`,
+    rainYearGaps: year => `Im Jahr ${year} fehlen zu viele Tage für eine Jahressumme.`,
     highest: "Höchstwert", lowest: "Tiefstwert", average: "Mittelwert", dayAverage: "Tagesmittel", rain: "Regen",
     measuredAt: name => `Gemessen an der Station ${name}`, missing: (n, all) => `${n} von ${all} Tagen ${n === 1 ? "fehlt" : "fehlen"}`, upTo: date => `Bis ${date}`,
     noValue: "Kein Wert", arrowKeys: "Mit den Pfeiltasten lassen sich einzelne Werte ablesen.",
@@ -1042,7 +1075,7 @@ function choose(id, second = null) {
   chosen = id;
   other = second !== id && stations.some(s => s.id === second) ? second : null;
   picking = false;
-  liveData = forecastData = historyData = warningData = null;
+  liveData = forecastData = historyData = warningData = rainYear = null;
   warningsFailed = false;
   try { localStorage.setItem("station", id); } catch {}
   const address = "#" + id + (other ? "+" + other : "");
@@ -1630,10 +1663,58 @@ function showHistory() {
   });
   $("rain-chart").hidden = !h.series.some(r => r.rain != null);
   if (!$("rain-chart").hidden) chart("rain-chart", {
-    split, rows: h.series, bars: true, unit: " mm", label: r => stepLabel(r.t), tick, note: gaps("rain_days"),
+    split, rows: h.series, bars: true, unit: " mm", label: r => stepLabel(r.t), tick,
+    note: r => [gaps("rain_days")(r), step === "year" && T.chooseYear].filter(Boolean).join(". "),
     series: [{ key: "rain", name: T.rain, color: "var(--rain)", mark: "max" }],
+    ...(step !== "day" && { isChosen: r => +r.t.slice(0, 4) === rainYear, choose: r => showRainMonths(+r.t.slice(0, 4)) }),
   });
+  showRainMonths(single ? +period : rainYear);
   showMonths();
+}
+
+/* The rain of one year month by month, next to what is usual. */
+let rainYear = null;
+function showRainMonths(year) {
+  const h = historyData, measured = h.rain_years.map(y => y.months.some(m => m && m.rain != null));
+  $("rain-months").hidden = !measured.includes(true);
+  if ($("rain-months").hidden) return;
+  const years = h.rain_years.slice(measured.indexOf(true), measured.lastIndexOf(true) + 1);
+  const last = years.at(-1).year, newest = +h.last.slice(0, 4);
+  // In January the new year has nothing to show yet.
+  if (year == null) year = h.last.slice(5, 7) === "01" && last === newest && years.length > 1 ? last - 1 : last;
+  rainYear = Math.max(years[0].year, Math.min(last, year));
+  const shown = years.find(y => y.year === rainYear), until = rainYear === newest && h.last.slice(5) !== "12-31" ? h.last : null;
+  $("rain-year").textContent = rainYear;
+  $("year-before").disabled = rainYear === years[0].year;
+  $("year-after").disabled = rainYear === last;
+
+  const days = (m, y = rainYear) => new Date(y, m + 1, 0).getDate();
+  const running = (m, y = rainYear) => y === newest && m === +h.last.slice(5, 7) - 1 && +h.last.slice(8) < days(m, y);  // the month that is not over yet
+  const rows = shown.months.map((month, m) => {
+    const all = years.filter(y => y.months[m] && y.months[m].rain != null).map(y => ({ year: y.year, rain: y.months[m].rain, whole: !y.months[m].missing && !running(m, y.year) }));
+    const best = (list, better) => list.length ? list.reduce((a, b) => better(b.rain, a.rain) ? b : a) : null;
+    const most = best(all, (a, b) => a >= b), least = best(all.filter(y => y.whole), (a, b) => a <= b);
+    return { m, rain: month && month.rain, missing: month && month.missing, usual: h.months[m].rain,
+      most: most && most.rain, mostYear: most && most.year, least: least && least.rain, leastYear: least && least.year };
+  });
+  // What is usual up to the same day; the months that are yet to come are null.
+  const usual = rows.reduce((sum, r) => sum + (shown.months[r.m] ? r.usual * (running(r.m) ? until.slice(8) / days(r.m) : 1) : 0), 0);
+  const known = years.filter(y => y.rain != null).length >= 5;  // before that nobody knows what is usual
+  const share = known && usual ? Math.round((shown.rain / usual - 1) * 100) : null;
+  $("usual-key").hidden = !known;
+  const summary = shown.rain == null ? T.rainYearGaps(rainYear)
+    : T.rainOfYear(number(shown.rain, 0), rainYear, share != null && Math.abs(share) < 3 ? 0 : share, until && T.dayMonth(+until.slice(8), MONTHS[+until.slice(5, 7) - 1]));
+  $("rain-months-text").textContent = h.step === "year" ? `${summary} ${T.chooseAbove}` : summary;
+  const of = year => r => `${number(r[year])} mm (${r[year + "Year"]})`;
+  chart("rain-months", {
+    rows, bars: true, unit: " mm", level: known && "usual", label: r => `${MONTHS[r.m]} ${rainYear}`,
+    tick: r => MONTHS[r.m].slice(0, 3),
+    note: r => running(r.m) ? T.upTo(longDate(until)) : r.missing ? T.missing(r.missing, days(r.m)) : "",
+    series: [{ key: "rain", name: T.rain, color: "var(--rain)", mark: "max" }],
+    also: [...(known ? [{ key: "usual", name: T.usually, color: "var(--ink)", text: r => number(r.usual, 0) + " mm" }] : []),
+      { key: "most", name: T.most, text: of("most") }, { key: "least", name: T.least, text: of("least") }],
+  });
+  if (charts["rain-chart"] && charts["rain-chart"].markChosen) charts["rain-chart"].markChosen();
 }
 
 function table(head, rows) {
@@ -1841,7 +1922,7 @@ function chart(id, spec) {
     if (!details.open) return;
     const columns = [...spec.series, ...(spec.also || [])];
     details.querySelector(".scroll").replaceChildren(table(["", ...columns.map(c => c.name)],
-      spec.rows.map(r => [spec.label(r), ...columns.map(c => r[c.key] == null ? "–" : number(r[c.key]) + spec.unit)])));
+      spec.rows.map(r => [spec.label(r), ...columns.map(c => r[c.key] == null ? "–" : c.text ? c.text(r) : number(r[c.key]) + spec.unit)])));
   };
   details.ontoggle = fill;
   fill();
@@ -1862,7 +1943,7 @@ function draw(id) {
   const { rows, series } = spec;
   const height = 240, left = 44, right = 14, top = spec.split ? 42 : 22, bottom = 26;
   const room = spec.bars ? 0 : 14;  // keeps the label of the lowest value clear of the axis
-  const values = rows.flatMap(r => series.map(s => r[s.key])).filter(v => v != null);
+  const values = rows.flatMap(r => [...series.map(s => r[s.key]), spec.level && r[spec.level]]).filter(v => v != null);
   if (!values.length) { plot.replaceChildren(); return; }
   const ticks = niceTicks(spec.bars ? 0 : Math.min(...values), Math.max(...values));
   const y = v => top + (ticks.at(-1) - v) / (ticks.at(-1) - ticks[0]) * (height - top - bottom - room);
@@ -1926,6 +2007,24 @@ function draw(id) {
       }
     }
   }
+  if (spec.level) rows.forEach((r, i) => {
+    if (r[spec.level] == null) return;
+    const half = Math.min(18, band * 0.45);
+    shape("line", { x1: x(i) - half, x2: x(i) + half, y1: y(r[spec.level]), y2: y(r[spec.level]), stroke: "var(--page)", "stroke-width": 5 }, svg);
+    shape("line", { x1: x(i) - half, x2: x(i) + half, y1: y(r[spec.level]), y2: y(r[spec.level]), stroke: "var(--ink)", "stroke-width": 2 }, svg);
+  });
+  if (spec.isChosen) {  // a bar below the axis, moved without drawing everything again
+    const mark = shape("rect", { y: height - bottom + 2, height: 3, rx: 1.5, fill: "var(--ink)" }, svg);
+    spec.markChosen = () => {
+      const at = rows.map((r, i) => i).filter(i => spec.isChosen(rows[i]));
+      mark.setAttribute("visibility", at.length ? "visible" : "hidden");
+      if (!at.length) return;
+      const wide = Math.max(8, (at.at(-1) - at[0] + 1) * band - 2);
+      mark.setAttribute("width", wide);
+      mark.setAttribute("x", (x(at[0]) + x(at.at(-1)) - wide) / 2);
+    };
+    spec.markChosen();
+  }
   // Name only the extremes; the pointer and the table give the rest.
   for (const s of series) {
     const have = rows.map((r, i) => i).filter(i => rows[i][s.key] != null);
@@ -1934,8 +2033,8 @@ function draw(id) {
     const label = (i, below) => {
       const v = rows[i][s.key], text = number(v) + spec.unit;
       if (!spec.bars) shape("circle", { cx: x(i), cy: y(v), r: 4, fill: paint(s, v), stroke: "var(--page)", "stroke-width": 2 }, svg);
-      const half = text.length * 3.8;
-      shape("text", { class: "mark", x: Math.max(left + half, Math.min(x(i), width - half)), y: y(v) + (below ? 18 : -9), "text-anchor": "middle" }, svg).textContent = text;
+      const half = text.length * 3.8, highest = Math.min(y(v), spec.level && rows[i][spec.level] != null ? y(rows[i][spec.level]) : Infinity);
+      shape("text", { class: "mark", x: Math.max(left + half, Math.min(x(i), width - half)), y: below ? y(v) + 18 : highest - 9, "text-anchor": "middle" }, svg).textContent = text;
     };
     if (s.mark === "none") continue;
     if (s.mark !== "min") label(pick((a, b) => a > b), false);
@@ -1965,7 +2064,7 @@ function draw(id) {
     for (const s of [...series, ...(spec.also || [])]) {
       const line = el("div");
       const key = el("i"); key.style.background = (r[s.key] != null && paint(s, r[s.key])) || "transparent";
-      line.append(key, el("b", { textContent: r[s.key] == null ? T.noValue : number(r[s.key]) + spec.unit }), " " + s.name);
+      line.append(key, el("b", { textContent: r[s.key] == null ? T.noValue : s.text ? s.text(r) : number(r[s.key]) + spec.unit }), " " + s.name);
       lines.push(line);
     }
     const note = spec.note && spec.note(r);
@@ -1975,14 +2074,18 @@ function draw(id) {
     tip.style.left = Math.max(0, beside) + "px";
     tip.style.top = top + "px";
   };
-  svg.addEventListener("pointermove", e => {
-    const i = Math.floor((e.clientX - svg.getBoundingClientRect().left - left) / band);
-    show(Math.max(0, Math.min(rows.length - 1, i)));
+  const under = e => Math.max(0, Math.min(rows.length - 1, Math.floor((e.clientX - svg.getBoundingClientRect().left - left) / band)));
+  svg.addEventListener("pointermove", e => show(under(e)));
+  if (spec.choose) svg.classList.add("choosable");
+  svg.addEventListener("click", e => {
+    show(under(e));  // a tap does not move the pointer
+    if (spec.choose) spec.choose(rows[under(e)]);
   });
   svg.addEventListener("pointerleave", () => show(null));
   svg.addEventListener("blur", () => show(null));
   svg.addEventListener("keydown", e => {
     const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (spec.choose && active != null && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return spec.choose(rows[active]); }
     if (!move) { if (e.key === "Escape") show(null); return; }
     e.preventDefault();
     show(active == null ? (move > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, active + move)));
@@ -2013,8 +2116,10 @@ $("end-comparison").addEventListener("click", () => choose(chosen));
 addEventListener("storage", e => { if (e.key === "favourites") { readFavourites(); showFavourites(); } });
 $("extend").addEventListener("change", loadHistory);
 $("periods").addEventListener("click", e => {
-  if (e.target.dataset.period) { period = e.target.dataset.period; loadHistory(); }
+  if (e.target.dataset.period) { period = e.target.dataset.period; rainYear = null; loadHistory(); }
 });
+$("year-before").addEventListener("click", () => showRainMonths(rainYear - 1));
+$("year-after").addEventListener("click", () => showRainMonths(rainYear + 1));
 $("year").addEventListener("change", e => { if (e.target.value) { period = e.target.value; loadHistory(); } });
 addEventListener("hashchange", chooseFromAddress);
 let lastWidth = innerWidth, resizing;

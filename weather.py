@@ -820,6 +820,33 @@ def months(days):
     return table
 
 
+def rain_by_month(days):
+    """The rain of every year and its months, with how many days are missing in each month.
+
+    There is no sum where more than a tenth of the days is missing. Months that are yet to come are None.
+    """
+    last, fell = next(reversed(days)), {}
+    for day, values in days.items():
+        if values["rain"] is not None:
+            fell.setdefault((day.year, day.month), []).append(values["rain"])
+    years = []
+    for year in range(next(iter(days)).year, last.year + 1):
+        months, found, expected = [], [], 0
+        for month in range(1, 13):
+            if (year, month) > (last.year, last.month):
+                months.append(None)
+                continue
+            length = last.day if (year, month) == (last.year, last.month) else calendar.monthrange(year, month)[1]
+            rain = fell.get((year, month), [])
+            months.append({"rain": round(sum(rain), 1) if len(rain) >= 0.9 * length else None,
+                           "missing": length - len(rain)})
+            found += rain
+            expected += length
+        years.append({"year": year, "months": months,
+                      "rain": round(sum(found), 1) if len(found) >= 0.9 * expected else None})
+    return years
+
+
 def history(sid, period_name, today, extend=True):
     station = get_station(sid)
     days = daily_values(sid)
@@ -859,6 +886,7 @@ def history(sid, period_name, today, extend=True):
         },
         "step": step, "series": rows,
         "months": months(days),
+        "rain_years": rain_by_month(days),
         "today": {
             "high": record(same_day, "high", max),
             "low": record(same_day, "low", min),

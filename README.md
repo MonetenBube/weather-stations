@@ -8,6 +8,7 @@ A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choos
 - DWD's official weather warnings for the municipality, with a note if they are only for places higher or lower than the station
 - DWD's forecast for the next days, and each day hour by hour
 - the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
+- the rain of every year, and of each month next to its usual amount: click a year in the graph to see its months
 - what each month is usually like
 - when the sun rises and sets there
 
