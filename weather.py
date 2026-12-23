@@ -696,19 +696,21 @@ def series(days, start, end):
     return step, [summarise(label, n, rows) for label, (n, rows) in groups.items()]
 
 
+MONTH_LENGTHS = [28.25 if month == 2 else calendar.monthrange(2001, month)[1] for month in range(1, 13)]
+
+
 def months(days):
     table = []
     for month in range(1, 13):
         part = {day: v for day, v in days.items() if day.month == month}
         rain = [v["rain"] for v in part.values() if v["rain"] is not None]
-        length = 28.25 if month == 2 else calendar.monthrange(2001, month)[1]
         table.append({
             "month": month,
             "high": mean(v["high"] for v in part.values()),
             "low": mean(v["low"] for v in part.values()),
             "highest": record(part, "high", max),
             "lowest": record(part, "low", min),
-            "rain": round(sum(rain) / len(rain) * length) if rain else None,
+            "rain": round(sum(rain) / len(rain) * MONTH_LENGTHS[month - 1]) if rain else None,
         })
     return table
 
@@ -761,7 +763,67 @@ def history(sid, period_name, today, extend=True):
     }
 
 
+# ----------------------------------------------------------------- comparison
+
+# What a typical year is described with: which daily value counts, and how.
+TYPICAL = {
+    "high": ("high", None), "low": ("low", None), "mean": ("mean", None),
+    "rain": ("rain", None), "sun": ("sun", None),
+    "frost": ("low", lambda v: v < 0), "summer": ("high", lambda v: v >= 25), "hot": ("high", lambda v: v >= 30),
+    "wet": ("rain", lambda v: v >= 1), "snow": ("snow", lambda v: v >= 1),
+}
+
+
+def side_by_side(sid, other_sid):
+    """Two stations over the same time, so that a longer record does not win by its length alone."""
+    stations = [get_station(sid), get_station(other_sid)]
+    records = [daily_values(s["id"]) for s in stations]
+    if not all(records):
+        raise NoTemperatures("DWD has no daily temperatures on record for one of these stations.")
+    first, last = max(next(iter(r)) for r in records), min(next(reversed(r)) for r in records)
+    shared = [day for day in records[0] if first <= day <= last and day in records[1]]
+    sides = [{"station": s, "records": {}, "typical": {}} for s in stations]
+
+    for key, pick in (("high", max), ("low", min), ("rain", max), ("gust", max), ("snow", max), ("sun", max)):
+        # Gusts or sunshine often came later than temperature, and not at both stations at once.
+        starts = [next((d for d, v in r.items() if d >= first and v[key] is not None), None) for r in records]
+        for side, values in zip(sides, records):
+            side["records"][key] = None if None in starts else record(
+                {d: v for d, v in values.items() if max(starts) <= d <= last}, key, pick)
+
+    for name, (key, counts) in TYPICAL.items():
+        # Averages only use days when both measured: a gap in a cold winter would make a station look warm.
+        both = [d for d in shared if records[0][d][key] is not None and records[1][d][key] is not None]
+        for side, values in zip(sides, records):
+            by_month = [[] for _ in range(12)]
+            for day in both:
+                value = values[day][key]
+                by_month[day.month - 1].append(counts(value) if counts else value)
+            if min(map(len, by_month)) < 60:  # less than about two years
+                side["typical"][name] = None
+                continue
+            averages = [sum(month) / len(month) for month in by_month]
+            total = sum(a * length for a, length in zip(averages, MONTH_LENGTHS))
+            side["typical"][name] = round(total if counts or key in ("rain", "sun") else total / 365.25, 1)
+            if name == "mean":
+                side["months"] = [round(a, 1) for a in averages]
+    return {"from": first, "to": last, "km": round(distance(*stations), 1), "sides": sides}
+
+
 # ----------------------------------------------------------------- web server
+
+# For phones that save the page to the home screen.
+APP_NAMES = {"de": "Wetterstationen", "en": "Weather stations"}
+
+
+def manifest(language):
+    name = APP_NAMES.get(language, APP_NAMES["en"])
+    return {
+        "name": name, "short_name": name, "start_url": "/", "display": "browser",
+        "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": purpose}
+                  for purpose in ("any", "maskable")],
+    }
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -770,6 +832,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/":
                 return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if url.path == "/icon.png":
+                return self.reply(200, (HERE / "icon.png").read_bytes(), "image/png")
+            if url.path == "/manifest.webmanifest":
+                return self.reply(200, json.dumps(manifest(query.get("lang"))).encode(), "application/manifest+json")
             if url.path == "/api/stations":
                 stations = sorted(load_stations().values(), key=lambda s: s["name"])
                 return self.reply_json(200, stations)
@@ -781,6 +847,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_json(200, official_warnings(query.get("id", "")))
             if url.path == "/api/forecast":
                 return self.reply_json(200, forecast(query.get("id", "")))
+            if url.path == "/api/compare":
+                return self.reply_json(200, side_by_side(query.get("id", ""), query.get("with", "")))
             if url.path == "/api/history":
                 match = re.fullmatch(r"(\d\d)-(\d\d)", query.get("today", ""))
                 now = dt.date.today()

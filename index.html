@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wetterstationen</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2314263d'/><g fill='none' stroke-width='3.6' stroke-linecap='round'><path d='M5.5 14.5C9 5.5 12.5 5.5 16 10.5S23 14 26.5 7' stroke='%23ff7d3b'/><path d='M5.5 25C9 17 12.5 17 16 21.5S23 24.5 26.5 18' stroke='%234a9ff5'/></g></svg>">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" id="manifest" href="/manifest.webmanifest">
 <script>
 "use strict";
 /* Dark or light: follows the device until the button is used, then remembers the choice.
@@ -23,6 +25,7 @@ applyTheme();
   --grid: #e7e7e7; --axis: #c2c2c2; --band: #c2c2c2;
   --cold: #257de0; --warm: #f47230; --rain: #257de0;
   --select: #dceafb; --rain-text: #1b68c4; --sun: #bd7c00; --cloud: #e6eaef;
+  --one: #257de0; --two: #a8690a;  /* the two stations of a comparison */
   --w1: #f2c200; --w2: #f28a00; --w3: #d91f26; --w4: #8a2be2;  /* DWD's colours for warnings, level 1 to 4 */
   /* temperatures from cold to hot, see HEAT in the script */
   --t0: #5a49c9; --t1: #2072d5; --t2: #068b96; --t3: #418e47; --t4: #a17904; --t5: #cc6004; --t6: #cd171e;
@@ -33,6 +36,7 @@ applyTheme();
   --grid: #303030; --axis: #474747; --band: #5a5a5a;
   --cold: #338ced; --warm: #e76624; --rain: #338ced;
   --select: #14304f; --rain-text: #4b9df3; --sun: #f2b632; --cloud: #262b31;
+  --one: #338ced; --two: #e3b842;
   --w1: #f5cf2e; --w2: #f79a2b; --w3: #f2555a; --w4: #b07af5;
   --t0: #9087f6; --t1: #4ba3f7; --t2: #30c8cf; --t3: #71cd76; --t4: #e3b842; --t5: #f68c36; --t6: #f8554c;
 }
@@ -74,7 +78,9 @@ button { cursor: pointer; }
 .map circle { fill: var(--axis); }
 .map circle.match { fill: var(--ink-2); }
 .map circle.near { fill: var(--ink); }
-.map circle.chosen { fill: var(--cold); stroke: var(--surface); stroke-width: 2px; }
+.map circle.chosen { fill: var(--one); stroke: var(--surface); stroke-width: 2px; }
+.map circle.chosen.second { fill: var(--two); }
+#picking { border: 1px solid var(--axis); border-radius: 8px; padding: 10px 12px; background: var(--select); display: grid; gap: 8px; justify-items: start; }
 #list { margin: 0 -8px; overflow-y: auto; flex: 1 1 0; min-height: 0; }
 #list ul { list-style: none; margin: 0; padding: 0; }
 #near { padding-top: 4px; }
@@ -95,6 +101,19 @@ button { cursor: pointer; }
 main { padding: 32px clamp(16px, 4vw, 48px) 48px; max-width: 1120px; width: 100%; }
 .empty { min-height: 60vh; display: grid; align-content: center; gap: 8px; max-width: 42ch; }
 section { margin-top: 44px; }
+.title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.star { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: -4px 0; padding: 0; background: none; border: 0; border-radius: 8px; }
+.star:hover { background: var(--grid); }
+.star svg { width: 22px; height: 22px; fill: none; stroke: var(--ink-2); stroke-width: 1.8; stroke-linejoin: round; }
+.star[aria-pressed="true"] svg { fill: var(--sun); stroke: var(--sun); }
+.title .plain { padding: 4px 12px; font-size: 13px; }
+/* stays in reach while the page scrolls */
+#favourites { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; background: var(--page); margin: -12px 0 12px; padding: 10px 2px; }
+#favourites button { flex: none; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface); padding: 5px 12px; font-size: 14px; }
+#favourites button[aria-current="true"] { background: var(--select); border-color: var(--one); }
+#sun { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 4px; }
+#sun span { display: inline-flex; align-items: center; gap: 6px; }
+#sun svg { width: 18px; height: 18px; fill: none; stroke: var(--sun); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .now { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 56px; margin-top: 20px; align-items: end; }
 .hero { font-size: clamp(64px, 9vw, 104px); line-height: 1; font-weight: 600; letter-spacing: -0.03em; white-space: nowrap; }
 .readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 24px; margin: 0; }
@@ -196,6 +215,25 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 #records-block { transition: opacity .15s; }
 #records-block.busy { opacity: .45; }
 
+/* ---- two stations side by side ---- */
+.pair { table-layout: fixed; margin-top: 14px; }
+.pair th, .pair td { white-space: normal; text-align: left; vertical-align: top; padding: 9px 16px 9px 0; overflow-wrap: break-word; hyphens: auto; }
+.pair tr > :first-child { width: 30%; }
+.pair thead th { position: static; background: none; color: inherit; font-size: 15px; font-weight: 600; }
+.pair tbody th { color: var(--ink-2); font-size: 13px; font-weight: 400; padding-top: 11px; }
+.pair td { font-weight: 600; }
+.pair .small { font-weight: 400; }
+.pair .big { font-size: clamp(28px, 5vw, 44px); line-height: 1.1; letter-spacing: -.02em; }
+.pair .sky { display: flex; align-items: center; gap: 8px; }
+.pair .wet { color: var(--rain-text); font-weight: 600; }
+.pair .station { display: flex; align-items: center; gap: 4px; }
+.pair .plain { margin-top: 6px; padding: 4px 10px; font-size: 13px; font-weight: 400; }
+.pair .day-cell { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 12px; }
+.day-cell .sky span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.key { display: block; width: 24px; margin-bottom: 6px; border-top: 3px solid var(--one); }
+.key.two { border-top: 3px dashed var(--two); }
+.legend .key { display: inline-block; margin: 0 6px 0 0; vertical-align: middle; height: 0; background: none; }
+
 /* ---- charts and tables ---- */
 .chart { margin-top: 32px; }
 #day-chart { margin-top: 44px; }
@@ -230,6 +268,7 @@ a { color: inherit; }
   #list { flex: none; max-height: 190px; }
   #list.short { max-height: none; }
   main { padding-top: 24px; }
+  #favourites { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .now { grid-template-columns: minmax(0, 1fr); }
   .records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -246,6 +285,11 @@ a { color: inherit; }
   .forecast .range { grid-template-columns: 3.1em minmax(0, 1fr) 3.1em; gap: 5px; }
   .forecast thead .day > * { white-space: normal; vertical-align: bottom; hyphens: auto; }
   .forecast thead .day > :nth-child(2) { font-size: 0; }  /* the symbols speak for themselves */
+}
+@media (max-width: 480px) {
+  .pair th, .pair td { padding-right: 8px; }
+  .pair tr > :first-child { width: 27%; }
+  .pair .day-cell { gap: 0 6px; }
 }
 @media (max-width: 350px) {
   .forecast .range { grid-template-columns: 1fr 1fr; }
@@ -268,6 +312,7 @@ a { color: inherit; }
       </button>
       </div>
     </div>
+    <div id="picking" class="small" role="status" hidden><span id="picking-text"></span><button class="plain" id="stop-picking" type="button" data-t="cancel"></button></div>
     <input id="search" type="search" autocomplete="off">
     <button class="plain" id="nearest" type="button" data-t="nearest"></button>
     <p class="small quiet" id="count" role="status"></p>
@@ -282,14 +327,16 @@ a { color: inherit; }
   </aside>
 
   <main>
+    <nav id="favourites" data-t-label="favourites" hidden></nav>
     <div class="empty" id="empty">
       <h1 data-t="emptyTitle"></h1>
       <p class="quiet" id="empty-text" data-t="emptyText"></p>
     </div>
 
     <div id="report" hidden>
-      <h1 id="name"></h1>
+      <div class="title"><h1 id="name"></h1><span id="star"></span><button class="plain" id="compare" type="button" data-t="compare"></button></div>
       <p class="quiet" id="place"></p>
+      <p class="small quiet" id="sun"></p>
 
       <div class="warnings" id="warnings" role="region" data-t-label="warnings" hidden></div>
 
@@ -369,6 +416,43 @@ a { color: inherit; }
       </section>
     </div>
 
+    <div id="comparison" hidden>
+      <div class="title"><h1 id="pair-title"></h1><button class="plain" id="end-comparison" type="button" data-t="endComparison"></button></div>
+      <p class="quiet" id="pair-place"></p>
+      <table class="pair" id="pair-now"></table>
+      <p class="notice" id="pair-live-notice"></p>
+      <div class="chart" id="pair-day-chart" hidden>
+        <div class="chart-head"><h2 data-t="dayTitle"></h2><div class="legend"></div></div>
+        <div class="plot"></div>
+        <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
+      </div>
+
+      <section>
+        <h2 data-t="forecast"></h2>
+        <p class="notice" id="pair-forecast-notice"></p>
+        <table class="pair" id="pair-forecast"></table>
+        <button class="plain" id="pair-more-days" type="button" aria-controls="pair-forecast" style="margin-top:14px" hidden></button>
+      </section>
+
+      <section>
+        <h2 data-t="typicalYear"></h2>
+        <p class="notice" id="pair-compare-notice"></p>
+        <p class="small quiet" id="pair-typical-text"></p>
+        <table class="pair" id="pair-typical"></table>
+      </section>
+      <div class="chart" id="pair-year-chart" hidden>
+        <div class="chart-head"><h2 data-t="monthlyMean"></h2><div class="legend"></div></div>
+        <div class="plot"></div>
+        <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
+      </div>
+
+      <section id="pair-records-section" hidden>
+        <h2 data-t="records"></h2>
+        <p class="small quiet" id="pair-records-text"></p>
+        <table class="pair" id="pair-records"></table>
+      </section>
+    </div>
+
     <footer class="small quiet">
       <span data-t="footerData"></span> <a href="https://www.dwd.de" target="_blank" rel="noopener">Deutscher Wetterdienst</a>, <span data-t="footerLive"></span>
       <a href="https://brightsky.dev" target="_blank" rel="noopener">Bright Sky</a>, <span data-t="footerPlaces"></span>
@@ -426,6 +510,20 @@ const TEXT = {
     today: "Today", tomorrow: "Tomorrow", day: "Day", weather: "Weather", lowHigh: "Lowest and highest, °C",
     rainAndSnow: "Rain or snow, mm", gustsUnit: "Gusts, km/h",
     hourly: day => `${day}, hour by hour`,
+    favourites: "Favourites", addFavourite: name => `Add ${name} to the favourites`, dropFavourite: name => `Remove ${name} from the favourites`,
+    sunrise: "Sunrise", sunset: "Sunset", daylight: (h, min) => `${h} h ${min} min of daylight`,
+    compare: "Compare", cancel: "Cancel", endComparison: "End comparison", onlyThis: "Only this one",
+    pickSecond: name => `Choose a second station to compare with ${name}: from the list, the search or your favourites.`,
+    comparing: (one, two) => `Comparing with ${one}. Choose another station to replace ${two}.`,
+    alreadyIn: name => `${name} is already in the comparison. Choose another station.`,
+    pairTitle: (one, two) => `${one} and ${two}`, pairPlace: (km, height) => `${km} km apart, ${height} m difference in height`,
+    measuredWhen: "Measured", noWarnings: "None", warningsUnknown: "Could not be loaded",
+    typicalYear: "A typical year", monthlyMean: "Average temperature of each month, °C",
+    typicalText: (from, to) => `Averages from the days when both stations measured, between ${from} and ${to}.`,
+    tooShort: "The two have not measured side by side for two years yet, so there is no typical year to compare.",
+    typical: { mean: "Average temperature", high: "Average daily high", low: "Average daily low", rain: "Rain and melted snow", sun: "Sunshine",
+      summer: "Days with 25° or more", hot: "Days with 30° or more", frost: "Days with frost", wet: "Days with 1 mm of rain or more", snow: "Days with snow on the ground" },
+    pairRecords: from => `Counted from ${from}, when both were measuring. If one of them began to measure something later, the later date is given.`,
     hourRows: { time: "Hour", icon: "Weather", temperature: "°C", rain: "Rain, mm", chance: "Chance, %", wind: "Wind, km/h", gust: "Gusts, km/h" },
     warnings: "Official warnings", warningsBy: area => `Issued by DWD for ${area}.`, warningsMap: "DWD’s warning map",
     warningsFailed: "DWD’s warnings could not be loaded. There may be some that are missing here.",
@@ -504,7 +602,7 @@ const TEXT = {
     outdated: hours => `Diese Station hat sich zuletzt vor ${hours} Stunden gemeldet. Die Messwerte sind also nicht mehr aktuell.`,
     measured: (time, date) => `Gemessen ${date ? `am ${date} ` : ""}um ${time} Uhr deutscher Zeit`,
     wind: "Wind", windFrom: ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"].map(d => `Wind aus ${d}`),
-    humidity: "Luftfeuchtigkeit", dewPoint: "Taupunkt", gusts: "Böen, letzte Stunde", rainHour: "Regen, letzte Stunde", pressure: "Luftdruck",
+    humidity: "Luft\u00adfeuchtigkeit", dewPoint: "Taupunkt", gusts: "Böen, letzte Stunde", rainHour: "Regen, letzte Stunde", pressure: "Luftdruck",
     clouds: "Bewölkung", visibility: "Sichtweite", sunHour: "Sonne, letzte Stunde",
     forecast: "Vorhersage", loadingForecast: "Die Vorhersage wird geladen …", noForecast: "Der DWD hat für diese Station gerade keine Vorhersage.",
     forecastText: "Vorhersage des DWD für diese Station. Wähle einen Tag, um ihn Stunde für Stunde zu sehen. Die Prozentzahl ist die höchste Wahrscheinlichkeit für Regen oder Schnee an diesem Tag, Schnee zählt als Schmelzwasser.",
@@ -513,6 +611,20 @@ const TEXT = {
     today: "Heute", tomorrow: "Morgen", day: "Tag", weather: "Wetter", lowHigh: "Tiefst- und Höchstwert, °C",
     rainAndSnow: "Regen oder Schnee, mm", gustsUnit: "Böen, km/h",
     hourly: day => `${day}, Stunde für Stunde`,
+    favourites: "Favoriten", addFavourite: name => `${name} zu den Favoriten hinzufügen`, dropFavourite: name => `${name} aus den Favoriten entfernen`,
+    sunrise: "Sonnen\u00adaufgang", sunset: "Sonnen\u00aduntergang", daylight: (h, min) => `${h} Std. ${min} Min. Tageslicht`,
+    compare: "Vergleichen", cancel: "Abbrechen", endComparison: "Vergleich beenden", onlyThis: "Nur diese",
+    pickSecond: name => `Wähle eine zweite Station für den Vergleich mit ${name}: aus der Liste, über die Suche oder aus deinen Favoriten.`,
+    comparing: (one, two) => `Vergleich mit ${one}. Wähle eine andere Station, um ${two} zu ersetzen.`,
+    alreadyIn: name => `${name} ist schon Teil des Vergleichs. Wähle eine andere Station.`,
+    pairTitle: (one, two) => `${one} und ${two}`, pairPlace: (km, height) => `${km} km voneinander entfernt, ${height} m Höhenunterschied`,
+    measuredWhen: "Gemessen", noWarnings: "Keine", warningsUnknown: "Nicht verfügbar",
+    typicalYear: "Ein typisches Jahr", monthlyMean: "Durchschnittstemperatur der einzelnen Monate in °C",
+    typicalText: (from, to) => `Durchschnittswerte aus den Tagen, an denen beide Stationen gemessen haben, vom ${from} bis ${to}.`,
+    tooShort: "Die beiden messen noch keine zwei Jahre gleichzeitig, daher lässt sich kein typisches Jahr vergleichen.",
+    typical: { mean: "Durchschnitts\u00adtemperatur", high: "Ø Tages\u00adhöchstwert", low: "Ø Tages\u00adtiefstwert", rain: "Regen und Schmelz\u00adwasser", sun: "Sonnenschein",
+      summer: "Tage mit 25° oder mehr", hot: "Tage mit 30° oder mehr", frost: "Tage mit Frost", wet: "Tage mit 1 mm Regen oder mehr", snow: "Tage mit Schnee\u00addecke" },
+    pairRecords: from => `Gezählt ab ${from}, als beide gemessen haben. Kam eine Messung an einer der Stationen erst später dazu, steht das spätere Datum dabei.`,
     hourRows: { time: "Uhr", icon: "Wetter", temperature: "°C", rain: "Regen, mm", chance: "Risiko, %", wind: "Wind, km/h", gust: "Böen, km/h" },
     warnings: "Amtliche Warnungen", warningsBy: area => `Vom DWD herausgegeben für: ${area}.`, warningsMap: "Warnkarte des DWD",
     warningsFailed: "Die Warnungen des DWD ließen sich nicht laden. Es kann also welche geben, die hier fehlen.",
@@ -574,6 +686,7 @@ function applyLanguage() {
   for (const node of document.querySelectorAll("[data-t]")) node.textContent = T[node.dataset.t];
   for (const node of document.querySelectorAll("[data-t-label]")) node.setAttribute("aria-label", T[node.dataset.tLabel]);
   $("search").placeholder = T.search;
+  $("manifest").href = "/manifest.webmanifest?lang=" + language;
   $("language").textContent = T.other;
   $("language").lang = language === "en" ? "de" : "en";
   labelTheme();
@@ -583,8 +696,9 @@ function switchLanguage() {
   try { localStorage.setItem("language", language); } catch {}
   applyLanguage();
   filterStations();
-  if (!chosen) return;
-  if (!liveData || !historyData) return choose(chosen);  // still loading, or an error is showing
+  if (!chosen) return showFavourites();
+  if (other || !liveData || !historyData) return choose(chosen, other);  // a comparison, still loading, or an error is showing
+  showPicking();
   showHeading();
   showWarnings();
   showLive();
@@ -666,6 +780,7 @@ async function getJSON(url) {
 /* ---- station picker ---- */
 const asked = { live: 0, warnings: 0, forecast: 0 };  // when each was last asked for
 let stations = [], chosen = null, period = "all", liveData = null, forecastData = null, historyData = null;
+let other = null, picking = false;  // the second station of a comparison, and whether it is being chosen
 let warningData = null, warningsFrom = 0, warningsFailed = false;  // the last answer, when it came, and whether asking failed since
 const ENGLISH = { munich: "munchen", cologne: "koln", nuremberg: "nurnberg", hanover: "hannover", bavaria: "bayern",
   saxony: "sachsen", hesse: "hessen", thuringia: "thuringen", "lower saxony": "niedersachsen",
@@ -716,7 +831,7 @@ function drawMap() {
   };
   svg.addEventListener("pointermove", e => mark(find(e)));
   svg.addEventListener("pointerleave", () => mark(null));
-  svg.addEventListener("click", e => { const s = find(e); if (s) choose(s.id); });
+  svg.addEventListener("click", e => { const s = find(e); if (s) pick(s.id); });
   $("map").replaceChildren(svg, tip);
 }
 
@@ -754,10 +869,10 @@ function filterStations() {
     stationItem(station, T.distance(Math.max(1, Math.round(km)), number(station.height, 0)))));
 }
 function stationItem(station, note) {
-  const button = el("button", { type: "button", onclick: () => choose(station.id) },
+  const button = el("button", { type: "button", onclick: () => pick(station.id) },
     el("span", { textContent: station.name }), el("span", { className: "small quiet", textContent: note }));
   button.dataset.id = station.id;
-  button.setAttribute("aria-current", String(station.id === chosen));
+  button.setAttribute("aria-current", String(station.id === chosen || station.id === other));
   return el("li", {}, button);
 }
 
@@ -790,7 +905,7 @@ function chooseFirstStation() {
   // Until the server has answered, the nearby stations still belong to the previous text.
   const first = $("stations").querySelector("button") || (placesFor === typedText() && $("near-stations").querySelector("button"));
   chooseFirst = !first && placesFor !== typedText();
-  if (first) choose(first.dataset.id);
+  if (first) pick(first.dataset.id);
 }
 
 function findNearest() {
@@ -801,28 +916,114 @@ function findNearest() {
     const km = s => kilometres(s, { lat: coords.latitude, lon: coords.longitude });
     const best = stations.reduce((a, b) => km(a) <= km(b) ? a : b);
     $("search").value = "";
-    choose(best.id);
+    pick(best.id);
     say(T.away(best.name, Math.round(km(best))));
   }, () => say(T.notLocated), { timeout: 15000 });
 }
 
-function choose(id) {
+/* ---- favourites, kept in this browser ---- */
+let favourites = [];
+function readFavourites() {
+  try { favourites = JSON.parse(localStorage.getItem("favourites")); } catch {}
+  if (!Array.isArray(favourites)) favourites = [];
+}
+function toggleFavourite(id) {
+  readFavourites();  // another tab may have changed them
+  favourites = favourites.includes(id) ? favourites.filter(f => f !== id) : [...favourites, id];
+  try { localStorage.setItem("favourites", JSON.stringify(favourites)); } catch {}
+  showFavourites();
+}
+function showFavourites() {
+  const known = favourites.map(id => stations.find(s => s.id === id)).filter(Boolean);
+  put($("favourites"), ...known.map(s => {
+    const button = el("button", { type: "button", textContent: s.name, onclick: () => {
+      pick(s.id);
+      const main = document.querySelector("main");
+      if (main.getBoundingClientRect().top < 0) main.scrollIntoView();
+    } });
+    button.setAttribute("aria-current", String(s.id === chosen || s.id === other));
+    return button;
+  }));
+  $("favourites").hidden = !known.length;
+  for (const button of document.querySelectorAll(".star")) labelStar(button);
+}
+function star(station) {
+  const button = el("button", { className: "star", type: "button", onclick: () => toggleFavourite(station.id) });
+  button.dataset.id = station.id;
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 3 1.1-6.1L3.2 9.6l6.1-.8Z"/></svg>';
+  labelStar(button);
+  return button;
+}
+function labelStar(button) {
+  const on = favourites.includes(button.dataset.id), { name } = stations.find(s => s.id === button.dataset.id);
+  button.setAttribute("aria-pressed", String(on));
+  button.setAttribute("aria-label", T.addFavourite(name));
+  button.title = on ? T.dropFavourite(name) : T.addFavourite(name);
+}
+/* Fills a node, but leaves it alone when it would look the same: a button in it may have the focus. */
+function put(node, ...children) {
+  const next = node.cloneNode(false);
+  next.append(...children);
+  if (!next.isEqualNode(node)) node.replaceChildren(...next.childNodes);
+}
+
+/* A station from the list, the map or the favourites: the one to show, or the second one of a comparison. */
+const narrow = matchMedia("(max-width: 860px)");
+function pick(id) {
+  if (!picking && !other) return choose(id);
+  if (id === chosen || id === other) {
+    $("picking-text").textContent = T.alreadyIn(stations.find(s => s.id === id).name);
+    return;
+  }
+  choose(chosen, id);
+  if (narrow.matches) document.querySelector("main").scrollIntoView();
+}
+function startPicking() {
+  picking = true;
+  $("search").value = "";
+  search();
+  showPicking();
+  if (narrow.matches) document.querySelector(".picker").scrollIntoView(); else $("search").focus();
+}
+function showPicking() {
+  const name = id => stations.find(s => s.id === id).name;
+  $("picking").hidden = !picking && !other;
+  if ($("picking").hidden) return;
+  $("picking-text").textContent = other ? T.comparing(name(chosen), name(other)) : T.pickSecond(name(chosen));
+  $("stop-picking").hidden = !picking;
+}
+
+/* The address holds what is shown: "#05800", or "#05800+03379" for a comparison. */
+const chooseFromAddress = () => choose(...(location.hash.match(/\d{5}/g) || []));
+
+function choose(id, second = null) {
   const station = stations.find(s => s.id === id);
   if (!station) return;
   chosen = id;
+  other = second !== id && stations.some(s => s.id === second) ? second : null;
+  picking = false;
   liveData = forecastData = historyData = warningData = null;
   warningsFailed = false;
   try { localStorage.setItem("station", id); } catch {}
-  if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  const address = "#" + id + (other ? "+" + other : "");
+  if (location.hash !== address) history.replaceState(null, "", address);
   filterStations();
-  for (const s of stations) s.dot.classList.toggle("chosen", s.id === id);
-  for (const s of stations) s.dot.setAttribute("r", s.id === id ? 6 : 3);
-  station.dot.parentNode.append(station.dot);
+  for (const s of stations) {
+    const shown = s.id === id || s.id === other;
+    s.dot.classList.toggle("chosen", shown);
+    s.dot.classList.toggle("second", s.id === other);
+    s.dot.setAttribute("r", shown ? 6 : 3);
+    if (shown) s.dot.parentNode.append(s.dot);
+  }
   const current = document.querySelector('#list [aria-current="true"]');
   if (current) current.scrollIntoView({ block: "nearest" });
 
   $("empty").hidden = true;
-  $("report").hidden = false;
+  $("report").hidden = Boolean(other);
+  $("comparison").hidden = !other;
+  showPicking();
+  showFavourites();
+  if (other) return compareStations();
   showHeading();
   for (const part of ["now", "scale", "forecast", "day-chart", "history", "months-section"]) $(part).hidden = true;
   notice("live-notice", T.loadingLive);
@@ -839,6 +1040,39 @@ function showHeading() {
   $("name").textContent = station.name;
   $("place").textContent = T.place(station.state, station.height);
   document.title = T.pageTitle(station.name);
+  $("star").replaceChildren(star(station));
+  showSun();
+}
+
+/* ---- sunrise and sunset, calculated for a flat horizon ---- */
+function sunTimes({ lat, lon }, now = Date.now()) {
+  const rad = Math.PI / 180, sin = d => Math.sin(d * rad), cos = d => Math.cos(d * rad);
+  const noon = asDate(germanDay(now)) / 86400000 - 10957.5 - lon / 360;  // days since 1 January 2000, 12:00 UTC
+  // The sun moves on during the day, so the second round uses its place at the time found in the first.
+  const event = side => {
+    let time = noon;
+    for (let round = 0; round < 3; round++) {
+      const m = 357.5291 + 0.98560028 * time;
+      // The last part is the point of the orbit closest to the sun, which moves a little every year.
+      const along = m + 1.9148 * sin(m) + 0.02 * sin(2 * m) + 0.0003 * sin(3 * m) + 282.9372 + 0.0000471 * time;
+      const highest = noon + 0.0053 * sin(m) - 0.0069 * sin(2 * along);
+      const tilt = Math.asin(sin(along) * sin(23.4397)) / rad;
+      // The sun is up as soon as its upper edge shows, and the air lifts it a little: 0.833° in all.
+      time = highest + side * Math.acos((sin(-0.833) - sin(lat) * sin(tilt)) / (cos(lat) * cos(tilt))) / rad / 360;
+    }
+    return new Date(Math.round((time + 10957.5) * 1440) * 60000);  // to the minute
+  };
+  return { rise: event(-1), set: event(1) };
+}
+const SUN = '<path d="M3 17h18M7 17a5 5 0 0 1 10 0';
+const SUNRISE = `<svg viewBox="0 0 24 24" aria-hidden="true">${SUN}M12 9V3.5M9 6l3-3 3 3"/></svg>`;
+const SUNSET = `<svg viewBox="0 0 24 24" aria-hidden="true">${SUN}M12 3v5.5M9 6l3 3 3-3"/></svg>`;
+function showSun() {
+  const { rise, set } = sunTimes(stations.find(s => s.id === chosen));
+  const minutes = Math.round((set - rise) / 60000);
+  const part = (icon, text) => { const node = el("span"); node.innerHTML = icon; node.append(text); return node; };
+  put($("sun"), part(SUNRISE, `${T.sunrise} ${clock(rise)}`), part(SUNSET, `${T.sunset} ${clock(set)}`),
+    el("span", { textContent: T.daylight(Math.floor(minutes / 60), minutes % 60) }));
 }
 function notice(id, text) { $(id).textContent = text || ""; $(id).hidden = !text; }
 
@@ -881,16 +1115,25 @@ function dayTime(iso) {
   return T.dayTime(day, clock(iso));
 }
 
-let warningsShown = "";
-function showWarnings() {
-  const now = Date.now(), box = $("warnings"), station = stations.find(s => s.id === chosen);
-  const current = (warningData ? warningData.warnings : []).filter(w => !w.to || new Date(w.to) > now).map(w => {
+function describeWarnings(data) {
+  const now = Date.now();
+  return (data ? data.warnings : []).filter(w => !w.to || new Date(w.to) > now).map(w => {
     const text = w[language].event ? w[language] : w.de;
     const heights = w.above || w.below ? T.onlyHeights(w.above && number(w.above, 0), w.below && number(w.below, 0)) : "";
     return { ...w, name: (w.early && !/^vorab/i.test(text.event) ? T.early : "") + eventName(text.event), text: text.text, advice: text.advice,
       notes: [!w.health && T.level(w.level), heights].filter(Boolean).join(", "),
       when: T.during(new Date(w.from) > now ? dayTime(w.from) : "", w.to && dayTime(w.to)) };
   });
+}
+function elsewhereText(others, more, station) {
+  const where = new Set(others.map(w => w.elsewhere));
+  return T.elsewhere(others.length, more, where.size > 1 ? "both" : [...where][0], number(station.height, 0));
+}
+
+let warningsShown = "";
+function showWarnings() {
+  const now = Date.now(), box = $("warnings"), station = stations.find(s => s.id === chosen);
+  const current = describeWarnings(warningData);
   // Old warnings are better than none, but after half an hour without an answer the page says so.
   const failed = warningsFailed && (!warningData || now - warningsFrom > 30 * 60000);
   const shown = JSON.stringify([chosen, language, failed, current]);
@@ -921,8 +1164,7 @@ function showWarnings() {
   const here = current.filter(w => !w.elsewhere), others = current.filter(w => w.elsewhere);
   box.replaceChildren(...here.map(item));
   if (others.length) {
-    const where = new Set(others.map(w => w.elsewhere));
-    const text = T.elsewhere(others.length, here.length > 0, where.size > 1 ? "both" : [...where][0], number(station.height, 0));
+    const text = elsewhereText(others, here.length > 0, station);
     box.append(fold("elsewhere", "elsewhere", [sign(Math.max(...others.map(w => w.level))), el("span", { textContent: text })], ...others.map(item)));
   }
   if (current.length) box.append(el("p", { className: "small quiet" }, T.warningsBy(warningData.area) + " ",
@@ -953,6 +1195,12 @@ async function loadLive() {
   }
 }
 
+function windOf(reading) {
+  const wind = reading.wind_speed_10 ?? reading.wind_speed_60;
+  const from = reading.wind_direction_10 ?? reading.wind_direction_60;
+  return { wind, from: from == null || !wind ? "" : T.windFrom[Math.round(from / 45) % 8] };
+}
+
 function showLive() {
   const now = liveData.current;
   if (!now || now.temperature == null) {
@@ -967,12 +1215,11 @@ function showLive() {
   $("condition").textContent = condition(now.icon);
   $("measured").textContent = T.measured(clock(now.timestamp), age > 20 ? longDate(now.timestamp.slice(0, 10)) : "");
 
-  const wind = now.wind_speed_10 ?? now.wind_speed_60;
-  const from = now.wind_direction_10 ?? now.wind_direction_60;
+  const { wind, from } = windOf(now);
   const rows = [
     [T.humidity, now.relative_humidity, T.percent],
     [T.dewPoint, now.dew_point, degrees],
-    [from == null || !wind ? T.wind : T.windFrom[Math.round(from / 45) % 8], wind, v => number(v, 0) + " km/h"],
+    [from || T.wind, wind, v => number(v, 0) + " km/h"],
     [T.gusts, now.wind_gust_speed_60, v => number(v, 0) + " km/h"],
     [T.rainHour, now.precipitation_60, v => number(v) + " mm"],
     [T.pressure, now.pressure_msl, v => number(v, 0) + " hPa"],
@@ -1060,6 +1307,16 @@ async function loadForecast() {
   }
 }
 
+function moreDays(id, all) {
+  $(id).hidden = all <= FIRST_DAYS;
+  $(id).textContent = allDays ? T.fewerDays : T.moreDays(all - FIRST_DAYS);
+  $(id).setAttribute("aria-expanded", String(allDays));
+}
+function dayName(iso) {
+  const days = Math.round((asDate(iso) - asDate(germanDay(Date.now()))) / 86400000);
+  return days === 0 ? T.today : days === 1 ? T.tomorrow : asDate(iso).toLocaleDateString(T.locale, { weekday: "short", timeZone: "UTC" });
+}
+
 function showForecast() {
   const { days, km, higher } = forecastData;
   $("forecast").hidden = !days.length;
@@ -1068,17 +1325,14 @@ function showForecast() {
   const height = Math.abs(higher) < 10 ? T.sameHeight : higher > 0 ? T.higher(higher) : T.lower(-higher);
   $("forecast-text").textContent = [T.forecastText, allDays && T.laterDays,
     (km >= 3 || Math.abs(higher) >= 50) && T.forecastAway(number(km, 0), height)].filter(Boolean).join(" ");
-  $("more-days").hidden = days.length <= FIRST_DAYS;
-  $("more-days").textContent = allDays ? T.fewerDays : T.moreDays(days.length - FIRST_DAYS);
-  $("more-days").setAttribute("aria-expanded", String(allDays));
+  moreDays("more-days", days.length);
   const from = Math.min(...days.map(d => d.low)), to = Math.max(...days.map(d => d.high));
   const at = v => (v - from) / (to - from || 1) * 100;
-  const today = days.findIndex(d => d.today);
   const body = $("forecast-days"), focused = body.contains(document.activeElement) && document.activeElement.dataset.day;
   const scrolled = new Map([...body.querySelectorAll(".strip")].map(strip => [strip.dataset.of, strip.scrollLeft]));
   body.replaceChildren(...days.flatMap((d, i) => {
     const format = options => asDate(d.date).toLocaleDateString(T.locale, { ...options, timeZone: "UTC" });
-    const name = d.today ? T.today : today >= 0 && i === today + 1 ? T.tomorrow : format({ weekday: "short" });
+    const name = dayName(d.date);
     const bar = el("i");
     bar.style.left = `min(${at(d.low)}%, 100% - 8px)`;
     bar.style.width = at(d.high) - at(d.low) + "%";
@@ -1283,6 +1537,177 @@ function showMonths() {
   }));
 }
 
+/* ---- two stations side by side ---- */
+const pair = { live: [], warnings: [], warningsAsked: false, forecast: [], compare: null };
+const pairStations = () => [chosen, other].map(id => stations.find(s => s.id === id));
+
+function compareStations() {
+  const [one, two] = pairStations();
+  Object.assign(pair, { live: [], warnings: [], warningsAsked: false, forecast: [], compare: null });
+  delete charts["pair-day-chart"];
+  delete charts["pair-year-chart"];
+  $("pair-title").textContent = document.title = T.pairTitle(one.name, two.name);
+  $("pair-place").textContent = T.pairPlace(number(kilometres(one, two), 0), number(Math.abs(one.height - two.height), 0));
+  for (const part of ["pair-day-chart", "pair-forecast", "pair-more-days", "pair-typical", "pair-typical-text", "pair-year-chart", "pair-records-section"]) $(part).hidden = true;
+  notice("pair-live-notice", T.loadingLive);
+  notice("pair-forecast-notice", T.loadingForecast);
+  notice("pair-compare-notice", T.loadingHistory);
+  showPairNow();
+  loadPair("live");
+  loadPair("warnings");
+  loadPair("forecast");
+  loadPairHistory();
+}
+
+async function loadPair(kind) {
+  const ids = [chosen, other];
+  asked[kind] = Date.now();
+  const answers = await Promise.all(ids.map(id => getJSON(`/api/${kind}?id=${id}`).catch(error => ({ error }))));
+  if (ids[0] !== chosen || ids[1] !== other) return;
+  answers.forEach((answer, i) => {
+    if (!answer.error) pair[kind][i] = answer;
+    else if (kind === "warnings") pair[kind][i] = null;  // never pass off "unknown" as "none"
+  });
+  if (kind !== "warnings") {
+    const missing = answers.find((answer, i) => answer.error && !pair[kind][i]);
+    notice(`pair-${kind}-notice`, missing ? missing.error.message : "");
+  } else pair.warningsAsked = true;
+  if (kind === "forecast") return showPairForecast();
+  showPairNow();
+  if (kind === "live") showPairDay();
+}
+
+async function loadPairHistory() {
+  const ids = [chosen, other];
+  const outdated = () => ids[0] !== chosen || ids[1] !== other;
+  try {
+    const data = await getJSON(`/api/compare?id=${ids[0]}&with=${ids[1]}`);
+    if (outdated()) return;
+    pair.compare = data;
+    notice("pair-compare-notice", "");
+    showPairHistory();
+  } catch (error) {
+    if (!outdated()) notice("pair-compare-notice", error.message);
+  }
+}
+
+/* A table with one column for each station; what neither has is left out. */
+function pairTable(id, rows, full = false) {
+  const head = pairStations().map((s, i) => {
+    const cell = el("th", { scope: "col" }, el("span", { className: i ? "key two" : "key" }));
+    if (!full) { cell.append(s.name); return cell; }
+    const only = el("button", { className: "plain", type: "button", textContent: T.onlyThis, onclick: () => choose(s.id) });
+    only.setAttribute("aria-label", `${T.onlyThis}: ${s.name}`);
+    cell.append(el("div", { className: "station" }, el("span", { textContent: s.name }), star(s)),
+      el("div", { className: "small quiet", textContent: T.place(s.state, number(s.height, 0)) }), only);
+    return cell;
+  });
+  const has = v => v != null && v !== "";
+  put($(id), el("thead", {}, el("tr", {}, el("td"), ...head)),
+    el("tbody", {}, ...rows.filter(row => row.slice(1).some(has)).map(([label, ...values]) =>
+      el("tr", {}, el("th", { scope: "row", textContent: label }), ...values.map(v =>
+        has(v) ? el("td", {}, ...[v].flat()) : el("td", { className: "quiet", textContent: "–" }))))));
+  $(id).hidden = false;
+}
+const below = text => el("div", { className: "small quiet", textContent: text });
+
+function showPairNow() {
+  const two = pairStations(), suns = two.map(s => sunTimes(s));
+  const now = [0, 1].map(i => { const live = pair.live[i]; return live && live.current && live.current.temperature != null ? live.current : null; });
+  const row = (label, show) => [label, ...now.map(reading => reading && show(reading))];
+  const plain = (label, key, format) => row(label, reading => reading[key] == null ? null : format(reading[key]));
+  const warned = i => {
+    if (!pair.warnings[i]) return pair.warningsAsked ? el("span", { className: "quiet", textContent: T.warningsUnknown }) : null;
+    if (!pair.warnings[i].area) return null;
+    const all = describeWarnings(pair.warnings[i]), here = all.filter(w => !w.elsewhere), others = all.filter(w => w.elsewhere);
+    return [...here.flatMap(w => [el("div", { textContent: w.name }), below(w.when)]),
+      ...(others.length ? [below(elsewhereText(others, here.length > 0, two[i]))] : here.length ? [] : [T.noWarnings])];
+  };
+  pairTable("pair-now", [
+    row(T.temperature, r => { const node = el("div", { className: "big", textContent: T.celsius(r.temperature) }); node.style.color = heat(r.temperature); return node; }),
+    row(T.weather, r => condition(r.icon) ? skyIcon(r.icon) : null),
+    row(T.measuredWhen, r => [el("span", { className: "small", textContent: dayTime(r.timestamp) })]),
+    [T.warnings, warned(0), warned(1)],
+    plain(T.humidity, "relative_humidity", T.percent),
+    row(T.wind, r => { const { wind, from } = windOf(r); return wind == null ? null : [number(wind, 0) + " km/h", ...(from ? [below(from)] : [])]; }),
+    plain(T.gusts, "wind_gust_speed_60", v => number(v, 0) + " km/h"),
+    plain(T.rainHour, "precipitation_60", v => number(v) + " mm"),
+    plain(T.pressure, "pressure_msl", v => number(v, 0) + " hPa"),
+    [T.sunrise, ...suns.map(s => clock(s.rise))],
+    [T.sunset, ...suns.map(s => clock(s.set))],
+  ], true);
+}
+
+/* Both stations as lines in one chart, the second one dashed. */
+function pairChart(id, rows, options) {
+  $(id).hidden = [0, 1].some(i => rows.filter(r => r["s" + i] != null).length < 3);
+  if ($(id).hidden) return;
+  const same = JSON.stringify([language, chosen, other, rows]);
+  if (charts[id] && charts[id].same === same) return;  // someone may be pointing at it
+  const two = pairStations();
+  put($(id).querySelector(".legend"), ...two.map((s, i) => el("span", {}, el("i", { className: i ? "key two" : "key" }), s.name)));
+  chart(id, { ...options, same, rows, unit: "°", series: two.map((s, i) => ({ key: "s" + i, name: s.name, color: i ? "var(--two)" : "var(--one)", dash: i ? "6 5" : null, mark: "none" })) });
+}
+function showPairDay() {
+  const hours = new Map();
+  pair.live.forEach((live, i) => live && live.hours.forEach(h => {
+    const time = +new Date(h.time);
+    hours.set(time, { t: time, ...hours.get(time), ["s" + i]: h.temperature });
+  }));
+  pairChart("pair-day-chart", [...hours.values()].sort((a, b) => a.t - b.t),
+    { label: r => clock(r.t), tick: r => +clock(r.t).slice(0, 2) % 3 === 0 ? clock(r.t) : null });
+}
+
+function showPairForecast() {
+  const dates = [...new Set(pair.forecast.flatMap(f => f ? f.days.map(d => d.date) : []))].sort();
+  if (!dates.length) {
+    $("pair-forecast").hidden = $("pair-more-days").hidden = true;
+    if (pair.forecast[0] && pair.forecast[1]) notice("pair-forecast-notice", T.noForecast);
+    return;
+  }
+  const cell = d => !d ? null : el("div", { className: "day-cell" }, skyIcon(d.icon), el("div", {},
+    el("div", {}, el("span", { className: "quiet", textContent: degrees(d.low) }), " ", degrees(d.high)),
+    el("div", { className: "small" }, el("span", { className: d.rain >= 0.1 ? "wet" : "quiet", textContent: number(d.rain) + " mm" }), " ",
+      el("span", { className: "quiet", textContent: d.chance == null ? "" : T.percent(d.chance) }))));
+  pairTable("pair-forecast", dates.slice(0, allDays ? undefined : FIRST_DAYS).map(date =>
+    [`${dayName(date)}, ${asDate(date).toLocaleDateString(T.locale, { day: "numeric", month: "short", timeZone: "UTC" }).replace(" ", "\u00a0")}`,
+      ...[0, 1].map(i => cell(pair.forecast[i] && pair.forecast[i].days.find(d => d.date === date)))]));
+  moreDays("pair-more-days", dates.length);
+}
+
+function showPairHistory() {
+  const { from, to, sides } = pair.compare;
+  const typical = (key, format) => [T.typical[key], ...sides.map(s => s.typical[key] == null ? null : format(s.typical[key]))];
+  const count = v => number(v, v && v < 10 ? 1 : 0);
+  const enough = sides[0].typical.mean != null || sides[0].typical.high != null;
+  $("pair-typical-text").textContent = enough ? T.typicalText(longDate(from), longDate(to)) : T.tooShort;
+  $("pair-typical-text").hidden = false;
+  if (enough) pairTable("pair-typical", [
+    typical("mean", degrees), typical("high", degrees), typical("low", degrees),
+    typical("rain", v => number(v, 0) + " mm"), typical("sun", v => `${number(v, 0)} ${T.hours}`),
+    typical("summer", count), typical("hot", count), typical("frost", count), typical("wet", count), typical("snow", count),
+  ]);
+  pairChart("pair-year-chart", MONTHS.map((name, m) => ({ t: m, s0: sides[0].months && sides[0].months[m], s1: sides[1].months && sides[1].months[m] })),
+    { label: r => MONTHS[r.t], tick: r => MONTHS[r.t].slice(0, 3) });
+
+  const record = (label, key, format, none) => [label, ...sides.map(side => {
+    const r = side.records[key];
+    if (!r) return null;
+    if (none && !r.value) return el("span", { className: "quiet", textContent: none });
+    const value = el("div", { textContent: format(r.value) });
+    if (key === "high" || key === "low") value.style.color = heat(r.value);
+    const late = (asDate(r.since) - asDate(from)) / 86400000 > 370;
+    return [value, below(longDate(r.date)), ...(late ? [below(T.since(r.since.slice(0, 4)))] : [])];
+  })];
+  $("pair-records-text").textContent = T.pairRecords(longDate(from));
+  pairTable("pair-records", [
+    record(T.high, "high", T.celsius), record(T.low, "low", T.celsius), record(T.mostRain, "rain", v => number(v) + " mm", T.noRain),
+    record(T.gust, "gust", v => number(v, 0) + " km/h"), record(T.snow, "snow", v => number(v, 0) + " cm", T.noSnow),
+    record(T.mostSun, "sun", v => `${number(v)} ${T.hours}`, T.noSun),
+  ]);
+  $("pair-records-section").hidden = false;
+}
+
 /* ---- charts ---- */
 const charts = {};
 function chart(id, spec) {
@@ -1373,7 +1798,7 @@ function draw(id) {
       for (const run of runs) {
         if (run.length === 1) { shape("circle", { cx: x(run[0]), cy: y(rows[run[0]][s.key]), r: 2, fill: paint(s, rows[run[0]][s.key]) }, svg); continue; }
         const path = run.map((i, n) => (n ? "L" : "M") + x(i).toFixed(1) + " " + y(rows[i][s.key]).toFixed(1)).join("");
-        shape("path", { d: path, fill: "none", stroke: s.heat ? `url(#${id}-heat)` : s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+        shape("path", { d: path, fill: "none", stroke: s.heat ? `url(#${id}-heat)` : s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(s.dash && { "stroke-dasharray": s.dash }) }, svg);
       }
     }
   }
@@ -1388,6 +1813,7 @@ function draw(id) {
       const half = text.length * 3.8;
       shape("text", { class: "mark", x: Math.max(left + half, Math.min(x(i), width - half)), y: y(v) + (below ? 18 : -9), "text-anchor": "middle" }, svg).textContent = text;
     };
+    if (s.mark === "none") continue;
     if (s.mark !== "min") label(pick((a, b) => a > b), false);
     if (s.mark !== "max") label(pick((a, b) => a < b), true);
   }
@@ -1452,12 +1878,17 @@ $("near-place").addEventListener("change", filterStations);
 $("nearest").addEventListener("click", findNearest);
 $("nearest").hidden = !isSecureContext;  // browsers only share a location over https or on localhost
 $("more-days").addEventListener("click", () => { allDays = !allDays; showForecast(); });
+$("pair-more-days").addEventListener("click", () => { allDays = !allDays; showPairForecast(); });
+$("compare").addEventListener("click", startPicking);
+$("stop-picking").addEventListener("click", () => { picking = false; showPicking(); });
+$("end-comparison").addEventListener("click", () => choose(chosen));
+addEventListener("storage", e => { if (e.key === "favourites") { readFavourites(); showFavourites(); } });
 $("extend").addEventListener("change", loadHistory);
 $("periods").addEventListener("click", e => {
   if (e.target.dataset.period) { period = e.target.dataset.period; loadHistory(); }
 });
 $("year").addEventListener("change", e => { if (e.target.value) { period = e.target.value; loadHistory(); } });
-addEventListener("hashchange", () => choose(location.hash.slice(1)));
+addEventListener("hashchange", chooseFromAddress);
 let lastWidth = innerWidth, resizing;
 addEventListener("resize", () => {
   if (innerWidth === lastWidth) return;
@@ -1470,6 +1901,13 @@ addEventListener("resize", () => {
 function refresh() {
   if (!chosen || document.hidden) return;
   const due = (time, minutes) => Date.now() - time >= minutes * 60000;
+  if (other) {
+    if (due(asked.live, 2)) loadPair("live");
+    if (due(asked.warnings, 5)) loadPair("warnings"); else showPairNow();
+    if (due(asked.forecast, 10)) loadPair("forecast");
+    return;
+  }
+  showSun();
   if (due(asked.live, 2)) loadLive();
   if (due(asked.warnings, 5)) loadWarnings(); else showWarnings();  // some may have begun or ended in the meantime
   if (due(asked.forecast, 10)) loadForecast();
@@ -1481,9 +1919,11 @@ getJSON("/api/stations").then(list => {
   stations = list.map(s => ({ ...s, visible: true, plain: words(fold(s.name + " " + s.state)), spelled: words(spell(s.name + " " + s.state)) }));
   drawMap();
   filterStations();
-  let last = location.hash.slice(1);
-  try { last = last || localStorage.getItem("station"); } catch {}
-  if (last) choose(last);
+  readFavourites();
+  showFavourites();
+  chooseFromAddress();
+  if (chosen) return;
+  try { choose(localStorage.getItem("station")); } catch {}
 }).catch(error => { $("empty-text").textContent = error.message; });
 </script>
 </body>

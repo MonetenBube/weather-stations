@@ -8,11 +8,11 @@ RUN apk upgrade --no-cache \
   && rm -r /usr/local/lib/python3*/ensurepip
 
 WORKDIR /app
-COPY weather.py index.html ./
+COPY weather.py index.html icon.png ./
 
 # Downloaded weather data goes to /cache, which compose.yaml keeps in a volume.
 ENV WEATHER_CACHE=/cache PYTHONDONTWRITEBYTECODE=1
-RUN chmod 644 weather.py index.html && mkdir /cache && chown nobody:nobody /cache
+RUN chmod 644 weather.py index.html icon.png && mkdir /cache && chown nobody:nobody /cache
 
 USER nobody
 EXPOSE 8420

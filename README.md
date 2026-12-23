@@ -7,6 +7,11 @@ A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choos
 - DWD's forecast for the next days, and each day hour by hour
 - the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
 - what each month is usually like
+- when the sun rises and sets there
+
+Two stations can be compared side by side: the weather now, the forecast, a typical year and the records. Only the time when both have measured counts, so a longer record is no advantage.
+
+Mark stations with the star to switch between them with one tap. The favourites are kept in your browser, so each device has its own.
 
 Search for any German town or postal code to find the nearest stations. The page is in German and English, with a light and a dark mode.
 
