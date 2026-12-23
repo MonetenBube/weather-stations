@@ -22,14 +22,17 @@ applyTheme();
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --band: #c2c2c2;
   --cold: #257de0; --warm: #f47230; --rain: #257de0;
-  --select: #dceafb;
+  --select: #dceafb; --rain-text: #1b68c4; --sun: #bd7c00; --cloud: #e6eaef;
+  /* temperatures from cold to hot, see HEAT in the script */
+  --t0: #5a49c9; --t1: #2072d5; --t2: #068b96; --t3: #418e47; --t4: #a17904; --t5: #cc6004; --t6: #cd171e;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
   --grid: #303030; --axis: #474747; --band: #5a5a5a;
   --cold: #338ced; --warm: #e76624; --rain: #338ced;
-  --select: #14304f;
+  --select: #14304f; --rain-text: #4b9df3; --sun: #f2b632; --cloud: #262b31;
+  --t0: #9087f6; --t1: #4ba3f7; --t2: #30c8cf; --t3: #71cd76; --t4: #e3b842; --t5: #f68c36; --t6: #f8554c;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -100,6 +103,7 @@ section { margin-top: 44px; }
 /* today's temperature against everything measured on this date */
 .scale { margin-top: 36px; }
 .scale .bar { position: relative; height: 12px; border-radius: 6px; background: var(--grid); margin: 36px 0 8px; }
+.scale .bar::before { content: ""; position: absolute; inset: 0; border-radius: 6px; background: var(--heat); opacity: .28; }
 .scale .usual { position: absolute; top: 0; bottom: 0; background: var(--band); border-radius: 6px; }
 .scale .pin { position: absolute; top: -6px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px;
   background: var(--ink); box-shadow: 0 0 0 2px var(--page); }
@@ -120,13 +124,16 @@ section { margin-top: 44px; }
 .forecast tbody th b { display: inline-block; min-width: 5.2em; font-weight: 600; }
 .forecast .sky { display: flex; align-items: center; gap: 10px; }
 .sky svg { flex: none; width: 26px; height: 26px; fill: none; stroke: var(--ink-2); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.sky .sun-part { stroke: var(--warm); }
+.sky .cloud-part { fill: var(--cloud); }
+.sky .sun-part { stroke: var(--sun); }
+.sky .disc { fill: var(--sun); fill-opacity: .3; }
 .sky .wet-part { stroke: var(--rain); stroke-width: 2; }
 .forecast .range { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 3.2em; align-items: center; gap: 10px; }
 .range span:first-child { text-align: right; color: var(--ink-2); }
 .range span:last-child { font-weight: 600; }
 .range div { position: relative; height: 8px; border-radius: 4px; background: var(--grid); }
 .range i { position: absolute; top: 0; bottom: 0; min-width: 8px; border-radius: 4px; background: var(--band); }
+.forecast .wet { color: var(--rain-text); font-weight: 600; }
 .forecast .chance { display: inline-block; min-width: 3.4em; }
 
 .periods { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 20px; }
@@ -141,6 +148,7 @@ section { margin-top: 44px; }
 .records div { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--grid); }
 .records dd { margin: 0; }
 .records .value { font-size: 26px; line-height: 1.25; font-weight: 600; }
+.records .rain { color: var(--rain-text); }
 #records-block { transition: opacity .15s; }
 #records-block.busy { opacity: .45; }
 
@@ -548,6 +556,21 @@ function shape(tag, attributes, parent) {
 const number = (value, digits = 1) => value == null ? "–"
   : value.toLocaleString(T.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace("-", "−");
 const degrees = value => value == null ? "–" : number(value) + "°";
+
+// A temperature has the same colour wherever it appears, from blue for cold to red for hot.
+const HEAT = [-15, 0, 10, 14, 18, 26, 34];  // °C at the colours --t0 to --t6
+const CAN_MIX = CSS.supports("color", "color-mix(in oklab, red, blue)");
+function heat(value) {
+  const i = HEAT.findIndex(t => value < t);
+  if (i < 1) return `var(--t${i ? HEAT.length - 1 : 0})`;
+  const share = (value - HEAT[i - 1]) / (HEAT[i] - HEAT[i - 1]) * 100;
+  if (!CAN_MIX) return `var(--t${share < 50 ? i - 1 : i})`;
+  return `color-mix(in oklab, var(--t${i}) ${share.toFixed(1)}%, var(--t${i - 1}))`;
+}
+const heatStops = (from, to) => [from, ...HEAT.filter(t => t > from && t < to), to]
+  .map(value => [heat(value), (value - from) / (to - from || 1) * 100 + "%"]);
+const heatBar = (from, to) => `linear-gradient(90deg, ${heatStops(from, to).map(stop => stop.join(" ")).join(", ")})`;
+
 const asDate = iso => new Date(iso + "T12:00:00Z");
 const longDate = iso => asDate(iso).toLocaleDateString(T.locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const clock = iso => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: ZONE });
@@ -773,6 +796,7 @@ function showLive() {
   const age = (Date.now() - new Date(now.timestamp)) / 3600000;
   notice("live-notice", age > 3 ? T.outdated(Math.round(age)) : "");
   $("temperature").textContent = T.celsius(now.temperature);
+  $("temperature").style.color = heat(now.temperature);
   $("condition").textContent = condition(now.icon);
   $("measured").textContent = T.measured(clock(now.timestamp), age > 20 ? longDate(now.timestamp.slice(0, 10)) : "");
 
@@ -799,7 +823,7 @@ function showLive() {
     chart("day-chart", {
       rows: hours, unit: "°", label: r => clock(r.t),
       tick: r => { const h = +clock(r.t).slice(0, 2); return h % 3 === 0 ? clock(r.t) : null; },
-      series: [{ key: "temperature", name: T.temperature, color: "var(--cold)", mark: "both" }],
+      series: [{ key: "temperature", name: T.temperature, heat: true, mark: "both" }],
     });
   }
   showScale();
@@ -815,6 +839,8 @@ function showScale() {
   $("scale-title").textContent = T.scaleTitle(degrees(now), date);
   $("usual").style.left = at(day.usual_low) + "%";
   $("usual").style.width = at(day.usual_high) - at(day.usual_low) + "%";
+  $("usual").style.background = heatBar(day.usual_low, day.usual_high);
+  $("usual").parentNode.style.setProperty("--heat", heatBar(from, to));
   $("pin").style.left = at(now) + "%";
   $("pin-label").textContent = T.now;
   const end = (id, r, text) => $(id).replaceChildren(el("b", { textContent: degrees(r.value) }),
@@ -826,12 +852,12 @@ function showScale() {
 }
 
 /* ---- the coming days ---- */
-const CLOUD = '<path d="M7.5 14.5h9.7a3.6 3.6 0 0 0 .4-7.18A5.7 5.7 0 0 0 6.7 6.9 3.85 3.85 0 0 0 7.5 14.5Z"/>';
+const CLOUD = '<path class="cloud-part" d="M7.5 14.5h9.7a3.6 3.6 0 0 0 .4-7.18A5.7 5.7 0 0 0 6.7 6.9 3.85 3.85 0 0 0 7.5 14.5Z"/>';
 const drops = (...at) => `<path class="wet-part" d="${at.map(x => `M${x} 18l-1.2 3.2`).join("")}"/>`;
 const flakes = (...at) => `<path class="wet-part" d="${at.map(([x, y]) => `M${x} ${y}h.01`).join("")}"/>`;
 const SKY = {
-  clear: '<g class="sun-part"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g>',
-  partly: '<path class="sun-part" d="M11.2 9.3a4 4 0 1 1 7.4 2.8M15 1.8v1.5M21.3 8.3h1.5M20 3.3l-1.1 1.1M10 3.3l1.1 1.1"/><path d="M6.8 20.5h8.7a3.2 3.2 0 0 0 .3-6.4A5 5 0 0 0 6.2 13.7a3.45 3.45 0 0 0 .6 6.8Z"/>',
+  clear: '<g class="sun-part"><circle class="disc" cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g>',
+  partly: '<path class="sun-part disc" d="M11.2 9.3a4 4 0 1 1 7.4 2.8M15 1.8v1.5M21.3 8.3h1.5M20 3.3l-1.1 1.1M10 3.3l1.1 1.1"/><path class="cloud-part" d="M6.8 20.5h8.7a3.2 3.2 0 0 0 .3-6.4A5 5 0 0 0 6.2 13.7a3.45 3.45 0 0 0 .6 6.8Z"/>',
   cloudy: '<g transform="translate(0 2.5)">' + CLOUD + "</g>",
   fog: CLOUD + '<path d="M5 18h14M7.5 21.2h9"/>',
   rain: CLOUD + drops(9, 13, 17),
@@ -881,11 +907,12 @@ function showForecast() {
     const bar = el("i");
     bar.style.left = `min(${at(d.low)}%, 100% - 8px)`;
     bar.style.width = at(d.high) - at(d.low) + "%";
+    bar.style.background = heatBar(d.low, d.high);
     const row = el("tr", {},
       el("th", { scope: "row" }, el("b", { textContent: name }), " ", el("span", { className: "small quiet", textContent: format({ day: "numeric", month: "short" }) })),
       el("td", {}, sky),
       el("td", {}, el("div", { className: "range" }, el("span", { textContent: degrees(d.low) }), el("div", {}, bar), el("span", { textContent: degrees(d.high) }))),
-      el("td", {}, number(d.rain), " ", el("span", { className: "small quiet chance", textContent: d.chance == null ? "" : T.percent(d.chance) })),
+      el("td", {}, el("span", { className: d.rain >= 0.1 ? "wet" : "quiet", textContent: number(d.rain) }), " ", el("span", { className: "small quiet chance", textContent: d.chance == null ? "" : T.percent(d.chance) })),
       el("td", { textContent: number(d.gust, 0) }));
     row.hidden = !allDays && i >= FIRST_DAYS;
     return row;
@@ -967,7 +994,9 @@ function showHistory() {
     }
     let when = longDate(r.date);
     if (r.times > 1) when += T.otherDays(r.times - 1);
-    box.append(el("dd", { className: "value", textContent: format(r.value) }), el("dd", { className: "small", textContent: when }));
+    const value = el("dd", { className: key === "rain" ? "value rain" : "value", textContent: format(r.value) });
+    if (key === "high" || key === "low") value.style.color = heat(r.value);
+    box.append(value, el("dd", { className: "small", textContent: when }));
     if (measuredElsewhere(r.date)) box.append(el("dd", { className: "small quiet", textContent: T.at(usedEarlier()) }));
     if (late(r)) box.append(el("dd", { className: "small quiet", textContent: T.since(r.since.slice(0, 4)) }));
     return box;
@@ -1025,6 +1054,10 @@ function showMonths() {
   $("months").replaceChildren(table(T.monthsHead,
     h.months.map(m => [MONTHS[m.month - 1], degrees(m.low), degrees(m.high), extreme(m.lowest), extreme(m.highest),
       m.rain == null ? "–" : m.rain + " mm"])));
+  const rows = $("months").querySelectorAll("tbody tr");
+  h.months.forEach((m, i) => [m.low, m.high, m.lowest && m.lowest.value, m.highest && m.highest.value].forEach((value, n) => {
+    if (value != null) rows[i].cells[n + 1].style.background = `color-mix(in oklab, ${heat(value)} 18%, transparent)`;
+  }));
 }
 
 /* ---- charts ---- */
@@ -1087,6 +1120,13 @@ function draw(id) {
       shape("text", { x: at + 8, y: 14 }, svg).textContent = spec.split.after;
   }
 
+  const paint = (s, value) => s.heat ? heat(value) : s.color;
+  if (series.some(s => s.heat)) {  // the line itself changes colour with the temperature
+    const lowest = Math.min(...values), highest = Math.max(...values);
+    const gradient = shape("linearGradient", { id: id + "-heat", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: y(lowest), y2: y(highest) }, svg);
+    for (const [color, offset] of heatStops(lowest, highest)) shape("stop", { offset, "stop-color": color }, gradient);
+  }
+
   const cursor = shape("line", { y1: top, y2: height - bottom, stroke: "var(--axis)", visibility: "hidden" }, svg);
   const bars = [];
   for (const s of series) {
@@ -1108,9 +1148,9 @@ function draw(id) {
         if (run && run.at(-1) === i - 1) run.push(i); else runs.push([i]);
       });
       for (const run of runs) {
-        if (run.length === 1) { shape("circle", { cx: x(run[0]), cy: y(rows[run[0]][s.key]), r: 2, fill: s.color }, svg); continue; }
+        if (run.length === 1) { shape("circle", { cx: x(run[0]), cy: y(rows[run[0]][s.key]), r: 2, fill: paint(s, rows[run[0]][s.key]) }, svg); continue; }
         const path = run.map((i, n) => (n ? "L" : "M") + x(i).toFixed(1) + " " + y(rows[i][s.key]).toFixed(1)).join("");
-        shape("path", { d: path, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+        shape("path", { d: path, fill: "none", stroke: s.heat ? `url(#${id}-heat)` : s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
       }
     }
   }
@@ -1121,7 +1161,7 @@ function draw(id) {
     const pick = better => have.reduce((a, b) => better(rows[b][s.key], rows[a][s.key]) ? b : a);
     const label = (i, below) => {
       const v = rows[i][s.key], text = number(v) + spec.unit;
-      if (!spec.bars) shape("circle", { cx: x(i), cy: y(v), r: 4, fill: s.color, stroke: "var(--page)", "stroke-width": 2 }, svg);
+      if (!spec.bars) shape("circle", { cx: x(i), cy: y(v), r: 4, fill: paint(s, v), stroke: "var(--page)", "stroke-width": 2 }, svg);
       const half = text.length * 3.8;
       shape("text", { class: "mark", x: Math.max(left + half, Math.min(x(i), width - half)), y: y(v) + (below ? 18 : -9), "text-anchor": "middle" }, svg).textContent = text;
     };
@@ -1129,7 +1169,7 @@ function draw(id) {
     if (s.mark !== "max") label(pick((a, b) => a < b), true);
   }
 
-  const dots = spec.bars ? [] : series.map(s => shape("circle", { r: 4, fill: s.color, stroke: "var(--page)", "stroke-width": 2, visibility: "hidden" }, svg));
+  const dots = spec.bars ? [] : series.map(s => shape("circle", { r: 4, stroke: "var(--page)", "stroke-width": 2, visibility: "hidden" }, svg));
   const tip = el("div", { className: "tip", hidden: true });
   let active = null;
   const show = i => {
@@ -1145,12 +1185,13 @@ function draw(id) {
     dots.forEach((d, n) => {
       const v = r[series[n].key];
       if (v == null) return;
-      d.setAttribute("cx", x(i)); d.setAttribute("cy", y(v)); d.setAttribute("visibility", "visible");
+      d.setAttribute("cx", x(i)); d.setAttribute("cy", y(v)); d.setAttribute("fill", paint(series[n], v));
+      d.setAttribute("visibility", "visible");
     });
     const lines = [el("div", { className: "quiet", textContent: spec.label(r) })];
     for (const s of [...series, ...(spec.also || [])]) {
       const line = el("div");
-      const key = el("i"); key.style.background = s.color || "transparent";
+      const key = el("i"); key.style.background = (r[s.key] != null && paint(s, r[s.key])) || "transparent";
       line.append(key, el("b", { textContent: r[s.key] == null ? T.noValue : number(r[s.key]) + spec.unit }), " " + s.name);
       lines.push(line);
     }
