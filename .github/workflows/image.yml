@@ -19,10 +19,12 @@ jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      packages: ${{ steps.packages.outputs.list }}
     env:
       IMAGE: ghcr.io/monetenbube/weather-stations
     steps:
-      # The only add-on used here, pinned to an exact version.
+      # The only add-on used here, pinned to an exact version. The same one is used below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -43,9 +45,20 @@ jobs:
           get /api/stations | jq -e 'length > 300'
           get '/api/places?q=Paderborn' | jq -e '.[0].name == "Paderborn"'
           get '/api/live?id=03028' | jq -e '.current.temperature != null'
-          get '/api/forecast?id=03028' | jq -e '.days | length > 5'
+          get '/api/warnings?id=03028' | jq -e '.area == "Stadt Bad Lippspringe" and (.warnings | type == "array")'
+          get '/api/forecast?id=03028' | jq -e '(.days | length > 5) and (.days[1].hours | length > 20)'
           get '/api/history?id=03028&period=all' | jq -e '.records.high.value > 30'
           docker exec weather python -V
+
+      - name: List what is inside
+        id: packages
+        run: |
+          docker exec weather sh -c '
+            echo "alpine-$(cat /etc/alpine-release)"
+            python -c "import platform; print(\"python-\" + platform.python_version())"
+            apk list --installed | cut -d " " -f 1 | grep -v "^[.]" | sort' > packages.txt
+          grep -q '^busybox-' packages.txt
+          { echo 'list<<END-OF-LIST'; cat packages.txt; echo 'END-OF-LIST'; } >> "$GITHUB_OUTPUT"
 
       - name: Publish
         env:
@@ -55,3 +68,30 @@ jobs:
           # The dated copy makes it possible to go back to an earlier version.
           docker tag "$IMAGE:latest" "$IMAGE:$(date -u +%Y-%m-%d)"
           docker push --all-tags "$IMAGE"
+
+  # Keeps packages.txt up to date, so that its history shows which update brought which fix.
+  # GitHub stops the weekly build of a repository in which nothing happens for 60 days;
+  # with every fix written down here, it stays in use for as long as there are fixes.
+  packages:
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+
+      - name: Save the list if anything changed
+        env:
+          PACKAGES: ${{ needs.image.outputs.packages }}
+        run: |
+          printf '%s\n' "$PACKAGES" > packages.txt
+          git add packages.txt
+          if git diff --cached --quiet; then echo "Nothing changed."; exit; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update the packages in the image" -m "$(git diff --cached -U0 | grep '^[-+][a-z]')"
+          git push

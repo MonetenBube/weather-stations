@@ -3,7 +3,8 @@
 A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choose one of about 490 stations and see:
 
 - the weather there now, and the temperature over the last 24 hours
-- DWD's forecast for the next days
+- DWD's official weather warnings for the municipality, with a note if they are only for places higher or lower than the station
+- DWD's forecast for the next days, and each day hour by hour
 - the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
 - what each month is usually like
 
@@ -13,7 +14,7 @@ Search for any German town or postal code to find the nearest stations. The page
 
 Save [compose.yaml](compose.yaml) and start it with `docker compose up -d`, or create a stack from it in Dockhand, Portainer or a similar tool. Then open `http://<your server>:8420`.
 
-A new image is built every week, so that it contains the latest fixes for Python and Alpine Linux. It is for 64-bit Intel and AMD processors.
+A new image is built every week, so that it contains the latest fixes for Python and Alpine Linux. It is for 64-bit Intel and AMD processors. [packages.txt](packages.txt) lists what is inside, and [its history](https://github.com/MonetenBube/weather-stations/commits/main/packages.txt) shows what each build has updated.
 
 ## Run it without Docker
 
@@ -25,10 +26,14 @@ You need Python 3.9 or newer and nothing else:
 
 The app is meant for your home network. It has no login and uses Python's simple web server, so do not open its port to the internet.
 
+## Warnings
+
+The page asks for new warnings every five minutes while it is open, and says so if it cannot get them. It does not notify you, and it is no replacement for [DWD's own warnings](https://www.dwd.de/warnungen) when safety is at stake.
+
 ## Where the data comes from
 
-- [Deutscher Wetterdienst](https://www.dwd.de): measurements, forecasts and daily records, from its [open data server](https://opendata.dwd.de)
-- [Bright Sky](https://brightsky.dev): live readings and forecasts of DWD in a convenient form
+- [Deutscher Wetterdienst](https://www.dwd.de): measurements, warnings, forecasts and daily records, from its [open data server](https://opendata.dwd.de)
+- [Bright Sky](https://brightsky.dev): live readings, warnings and forecasts of DWD in a convenient form
 - [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)): towns and postal codes
 
 Your server downloads the data and keeps a copy. What you type into the search is not sent to any of these services.

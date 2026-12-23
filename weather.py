@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live weather, forecast and history for any DWD weather station in Germany.
+"""Live weather, warnings, forecast and history for any DWD weather station in Germany.
 
 Run:   python3 weather.py            (opens http://localhost:8420 in your browser)
        python3 weather.py --port 9000 --no-browser
@@ -10,7 +10,7 @@ With Docker: see compose.yaml.
 Needs Python 3.9 or newer and an internet connection, nothing else.
 
 Data:  Deutscher Wetterdienst (DWD) open data
-       - live readings and forecast through https://brightsky.dev
+       - live readings, warnings and forecast through https://brightsky.dev
        - daily history from https://opendata.dwd.de (Climate Data Center)
        GeoNames (https://www.geonames.org, CC BY 4.0): where towns and postal codes are
 Downloads are kept in the "cache" folder next to this file; it is safe to delete.
@@ -374,6 +374,48 @@ def live(sid):
     }
 
 
+# ------------------------------------------------------------------- warnings
+
+LEVELS = {"minor": 1, "moderate": 2, "severe": 3, "extreme": 4}
+# DWD's English text gives the heights a warning is for: "> 800 m", "< 600 m" or "400-800 m".
+HEIGHTS = re.compile(r"Height range: ([<>]?) ?(\d+)(?: ?- ?(\d+))? m")
+
+
+def official_warnings(sid):
+    """DWD's warnings for the municipality the station is in, the ones that matter there first.
+
+    A municipality can reach far up a mountain, so some of its warnings are only
+    for places higher (or lower) than the station. "elsewhere" says which.
+    """
+    station = get_station(sid)
+    answer = brightsky("/alerts", {"lat": station["lat"], "lon": station["lon"], "tz": "Europe/Berlin"})
+    if not answer:  # lighthouses at sea do not belong to any municipality
+        return {"area": None, "warnings": []}
+    found = []
+    for alert in answer["alerts"]:
+        if alert["status"] != "actual" or alert["response_type"] == "allclear":
+            continue
+        above = below = None
+        heights = HEIGHTS.search(alert["description_en"] or "")
+        if heights:
+            sign, first, second = heights.groups()
+            above = int(first) if sign != "<" else None
+            below = int(second or first) if sign == "<" or second else None
+        # Weather does not stop at an exact height, so a station just outside still counts.
+        elsewhere = ("higher" if above is not None and station["height"] < above - 50
+                     else "lower" if below is not None and station["height"] > below + 50 else None)
+        found.append({
+            "id": alert["id"], "level": LEVELS.get(alert["severity"], 1),
+            "health": alert["category"] == "health", "early": alert["urgency"] == "future",
+            "from": alert["onset"], "to": alert["expires"],
+            "above": above, "below": below, "elsewhere": elsewhere,
+            "de": {"event": alert["event_de"], "text": alert["description_de"], "advice": alert["instruction_de"]},
+            "en": {"event": alert["event_en"], "text": alert["description_en"], "advice": alert["instruction_en"]},
+        })
+    found.sort(key=lambda w: (w["elsewhere"] is not None, -w["level"], w["from"], w["id"]))
+    return {"area": answer["location"]["name"], "warnings": found}
+
+
 # ------------------------------------------------------------------- forecast
 
 def forecast(sid):
@@ -391,8 +433,8 @@ def forecast(sid):
         return {"days": []}
 
     points, sums, today = {}, {}, None
-    for hour in answer["weather"]:
-        at = dt.datetime.fromisoformat(hour["timestamp"])  # in German time
+    times = {dt.datetime.fromisoformat(hour["timestamp"]): hour for hour in answer["weather"]}
+    for at, hour in times.items():  # in German time
         if at <= now:
             today = at.date()
         points.setdefault(at.date(), []).append((at.hour, hour))
@@ -414,9 +456,26 @@ def forecast(sid):
             "rain": round(sum(rain), 1) if rain else None,
             "chance": max(chances, default=None), "gust": max(gusts, default=None),
             "icon": day_icon([h for at, h in hours if 6 <= at <= 21], before, sum(rain)),
+            "hours": coming_hours(times, day, now),
         })
     return {"days": days, "km": round(distance(station, source), 1),
             "higher": round(source["height"] - station["height"])}
+
+
+def coming_hours(times, day, now):
+    """A day hour by hour, without the hours that are already over."""
+    hours = []
+    for at, hour in times.items():
+        end = at + dt.timedelta(hours=1)
+        if at.date() != day or end <= now or end not in times:
+            continue
+        during = times[end]  # rain, gusts and the symbol describe the hour before their time
+        hours.append({
+            "time": hour["timestamp"], "temperature": hour["temperature"], "wind": hour["wind_speed"],
+            "icon": during["icon"], "rain": during["precipitation"],
+            "chance": during["precipitation_probability"], "gust": during["wind_gust_speed"],
+        })
+    return hours
 
 
 def forecast_source(answer):
@@ -718,6 +777,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_json(200, find_places(query.get("q", "")))
             if url.path == "/api/live":
                 return self.reply_json(200, live(query.get("id", "")))
+            if url.path == "/api/warnings":
+                return self.reply_json(200, official_warnings(query.get("id", "")))
             if url.path == "/api/forecast":
                 return self.reply_json(200, forecast(query.get("id", "")))
             if url.path == "/api/history":

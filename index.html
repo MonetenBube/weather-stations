@@ -23,6 +23,7 @@ applyTheme();
   --grid: #e7e7e7; --axis: #c2c2c2; --band: #c2c2c2;
   --cold: #257de0; --warm: #f47230; --rain: #257de0;
   --select: #dceafb; --rain-text: #1b68c4; --sun: #bd7c00; --cloud: #e6eaef;
+  --w1: #f2c200; --w2: #f28a00; --w3: #d91f26; --w4: #8a2be2;  /* DWD's colours for warnings, level 1 to 4 */
   /* temperatures from cold to hot, see HEAT in the script */
   --t0: #5a49c9; --t1: #2072d5; --t2: #068b96; --t3: #418e47; --t4: #a17904; --t5: #cc6004; --t6: #cd171e;
 }
@@ -32,6 +33,7 @@ applyTheme();
   --grid: #303030; --axis: #474747; --band: #5a5a5a;
   --cold: #338ced; --warm: #e76624; --rain: #338ced;
   --select: #14304f; --rain-text: #4b9df3; --sun: #f2b632; --cloud: #262b31;
+  --w1: #f5cf2e; --w2: #f79a2b; --w3: #f2555a; --w4: #b07af5;
   --t0: #9087f6; --t1: #4ba3f7; --t2: #30c8cf; --t3: #71cd76; --t4: #e3b842; --t5: #f68c36; --t6: #f8554c;
 }
 * { box-sizing: border-box; }
@@ -100,6 +102,30 @@ section { margin-top: 44px; }
 .readings dd { margin: 0; font-size: 18px; font-weight: 600; }
 .notice { border-left: 3px solid var(--axis); padding: 2px 0 2px 12px; margin-top: 16px; max-width: 65ch; }
 
+/* official warnings: one line each, the details open on a tap */
+.warnings { margin-top: 20px; max-width: 75ch; }
+.warnings details { margin: 0; }
+.warnings summary { width: auto; color: inherit; font-size: inherit; list-style: none; }
+.warnings summary::-webkit-details-marker { display: none; }
+.warning { border-left: 4px solid var(--level); border-radius: 0 8px 8px 0; background: var(--surface);
+  background: color-mix(in oklab, var(--level) 13%, var(--page)); }
+.warning + .warning { margin-top: 6px; }
+.warning summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) 16px; gap: 0 12px; align-items: center; padding: 9px 14px 9px 12px; }
+.sign svg { display: block; width: 24px; height: 24px; }
+.elsewhere > summary .sign svg { width: 18px; height: 18px; }
+.sign .area { fill: var(--level); stroke: var(--level); stroke-width: 2.5; stroke-linejoin: round; }
+.sign .bang { fill: none; stroke: #191919; stroke-width: 2.2; stroke-linecap: round; }
+.sign.dark-level .bang { stroke: #fff; }
+.warning b { font-weight: 650; }
+.warning summary .small { display: block; }
+.warning .body { padding: 0 14px 12px 48px; display: grid; gap: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+.elsewhere { margin-top: 8px !important; }
+.elsewhere > summary { display: flex; gap: 8px; align-items: center; padding: 5px 0; color: var(--ink-2); font-size: 13px; }
+.elsewhere[open] > summary { margin-bottom: 4px; }
+.warnings > p { margin-top: 8px; }
+.turn { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotate(180deg); }
+
 /* today's temperature against everything measured on this date */
 .scale { margin-top: 36px; }
 .scale .bar { position: relative; height: 12px; border-radius: 6px; background: var(--grid); margin: 36px 0 8px; }
@@ -116,12 +142,17 @@ section { margin-top: 44px; }
 /* the coming days: temperature bars of all days share one scale */
 .forecast { margin-top: 14px; }
 #more-days { margin-top: 14px; }
-.forecast th, .forecast td { padding: 9px 20px 9px 0; }
-.forecast tr > :last-child { padding-right: 0; }
-.forecast thead th { background: none; position: static; }
-.forecast tr > :nth-child(2), .forecast tr > :nth-child(3) { text-align: left; }
-.forecast tr > :nth-child(3) { width: 45%; }
-.forecast tbody th b { display: inline-block; min-width: 5.2em; font-weight: 600; }
+.forecast .day > * { padding: 9px 20px 9px 0; }
+.forecast .day > :last-child { padding-right: 0; }
+.forecast thead .day > * { background: none; position: static; }
+.forecast .day > :nth-child(2), .forecast .day > :nth-child(3) { text-align: left; }
+.forecast .day > :nth-child(3) { width: 45%; }
+.forecast .day b { display: inline-block; min-width: 5.2em; font-weight: 600; }
+.forecast tbody .day { cursor: pointer; }
+.forecast tbody .day:hover { background: var(--surface); }
+.forecast .day.open > * { border-bottom-color: transparent; }
+.day button { background: none; border: 0; padding: 0; text-align: left; font-weight: inherit; white-space: nowrap; }
+.day .turn { margin-left: 6px; vertical-align: -2px; }
 .forecast .sky { display: flex; align-items: center; gap: 10px; }
 .sky svg { flex: none; width: 26px; height: 26px; fill: none; stroke: var(--ink-2); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .sky .cloud-part { fill: var(--cloud); }
@@ -135,6 +166,19 @@ section { margin-top: 44px; }
 .range i { position: absolute; top: 0; bottom: 0; min-width: 8px; border-radius: 4px; background: var(--band); }
 .forecast .wet { color: var(--rain-text); font-weight: 600; }
 .forecast .chance { display: inline-block; min-width: 3.4em; }
+
+/* one day hour by hour; on narrow screens it scrolls sideways under its headings */
+.forecast .hours > td { padding: 0 0 14px; }
+.strip { position: relative; width: 0; min-width: 100%; overflow-x: auto; }
+.strip th, .strip td { padding: 4px 1px; min-width: 32px; text-align: center; border: 0; font-size: 13px; }
+.strip thead th { position: static; background: none; }
+.strip tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--page); text-align: left;
+  color: var(--ink-2); font-weight: 400; padding-right: 10px; }
+.strip .sky { justify-content: center; }
+.strip .sky span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.strip .temperature { font-weight: 600; font-size: 15px; background: color-mix(in oklab, var(--at) 18%, transparent); }
+.strip .amount { vertical-align: bottom; }
+.strip .amount i { display: block; width: 16px; margin: 0 auto 2px; border-radius: 3px 3px 0 0; background: var(--rain); }
 
 .periods { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 20px; }
 .periods button, .periods select { border: 1px solid var(--axis); background: var(--surface); border-radius: 8px; padding: 6px 12px; }
@@ -191,17 +235,17 @@ a { color: inherit; }
 }
 @media (max-width: 760px) {
   .forecast { table-layout: fixed; }
-  .forecast th, .forecast td { padding-right: 8px; }
-  .forecast tr > :nth-child(1) { width: 80px; }
-  .forecast tr > :nth-child(2) { width: 34px; }
-  .forecast tr > :nth-child(3) { width: auto; }
-  .forecast tr > :nth-child(4) { width: 58px; }
-  .forecast tr > :nth-child(5) { width: 42px; }
-  .forecast tbody th span, .forecast .chance { display: block; }
+  .forecast .day > * { padding-right: 8px; }
+  .forecast .day > :nth-child(1) { width: 80px; }
+  .forecast .day > :nth-child(2) { width: 34px; }
+  .forecast .day > :nth-child(3) { width: auto; }
+  .forecast .day > :nth-child(4) { width: 58px; }
+  .forecast .day > :nth-child(5) { width: 42px; }
+  .forecast .day button span, .forecast .chance { display: block; }
   .forecast .sky span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .forecast .range { grid-template-columns: 3.1em minmax(0, 1fr) 3.1em; gap: 5px; }
-  .forecast thead th { white-space: normal; vertical-align: bottom; hyphens: auto; }
-  .forecast thead :nth-child(2) { font-size: 0; }  /* the symbols speak for themselves */
+  .forecast thead .day > * { white-space: normal; vertical-align: bottom; hyphens: auto; }
+  .forecast thead .day > :nth-child(2) { font-size: 0; }  /* the symbols speak for themselves */
 }
 @media (max-width: 350px) {
   .forecast .range { grid-template-columns: 1fr 1fr; }
@@ -247,6 +291,8 @@ a { color: inherit; }
       <h1 id="name"></h1>
       <p class="quiet" id="place"></p>
 
+      <div class="warnings" id="warnings" role="region" data-t-label="warnings" hidden></div>
+
       <div id="live-block">
         <p class="notice" id="live-notice" hidden></p>
         <div class="now" id="now" hidden>
@@ -272,7 +318,7 @@ a { color: inherit; }
         <div id="forecast" hidden>
           <p class="small quiet" id="forecast-text"></p>
           <table class="forecast">
-            <thead><tr><th scope="col" data-t="day"></th><th scope="col" data-t="weather"></th><th scope="col" data-t="lowHigh"></th><th scope="col" data-t="rainAndSnow"></th><th scope="col" data-t="gustsUnit"></th></tr></thead>
+            <thead><tr class="day"><th scope="col" data-t="day"></th><th scope="col" data-t="weather"></th><th scope="col" data-t="lowHigh"></th><th scope="col" data-t="rainAndSnow"></th><th scope="col" data-t="gustsUnit"></th></tr></thead>
             <tbody id="forecast-days"></tbody>
           </table>
           <button class="plain" id="more-days" type="button" aria-controls="forecast-days"></button>
@@ -374,11 +420,20 @@ const TEXT = {
     humidity: "Humidity", dewPoint: "Dew point", gusts: "Gusts, last hour", rainHour: "Rain, last hour", pressure: "Air pressure",
     clouds: "Cloud cover", visibility: "Visibility", sunHour: "Sunshine, last hour",
     forecast: "Forecast", loadingForecast: "Loading the forecast…", noForecast: "DWD has no forecast for this station at the moment.",
-    forecastText: "DWD’s forecast for this station. The percentage is the highest chance of any rain or snow during the day, and snow counts as the water it melts to.",
+    forecastText: "DWD’s forecast for this station. Choose a day to see it hour by hour. The percentage is the highest chance of any rain or snow during the day, and snow counts as the water it melts to.",
     laterDays: "The later days are less certain.", moreDays: n => n === 1 ? "Show 1 more day" : `Show ${n} more days`, fewerDays: "Show fewer days",
     forecastAway: (km, height) => `It is made for a place ${km} km away, ${height}.`,
     today: "Today", tomorrow: "Tomorrow", day: "Day", weather: "Weather", lowHigh: "Lowest and highest, °C",
     rainAndSnow: "Rain or snow, mm", gustsUnit: "Gusts, km/h",
+    hourly: day => `${day}, hour by hour`,
+    hourRows: { time: "Hour", icon: "Weather", temperature: "°C", rain: "Rain, mm", chance: "Chance, %", wind: "Wind, km/h", gust: "Gusts, km/h" },
+    warnings: "Official warnings", warningsBy: area => `Issued by DWD for ${area}.`, warningsMap: "DWD’s warning map",
+    warningsFailed: "DWD’s warnings could not be loaded. There may be some that are missing here.",
+    level: n => `level ${n} of 4`, early: "Advance notice: ",
+    dayTime: (day, time) => `${day} ${time}`,
+    during: (from, to) => from ? `From ${from} ${to ? "until " + to : "until further notice"}` : to ? `Until ${to}` : "Until further notice",
+    onlyHeights: (above, below) => above && below ? `only between ${above} and ${below}\u00a0m` : above ? `only above ${above}\u00a0m` : `only below ${below}\u00a0m`,
+    elsewhere: (n, more, where, height) => `${n} ${more ? "more " : ""}${n === 1 ? "warning" : "warnings"} only for ${{ higher: "higher places", lower: "lower places", both: "other heights" }[where]} (this station: ${height}\u00a0m)`,
     dayTitle: "Temperature over the last 24 hours, °C", temperature: "Temperature", asTable: "Show as table",
     scaleTitle: (value, date) => `How ${value} compares with every ${date} on record`,
     now: "Now", coldest: "Coldest", warmest: "Warmest",
@@ -414,7 +469,7 @@ const TEXT = {
     monthsText: (from, to) => `Averages and records from the station’s whole record, ${from} to ${to}`,
     monthsBefore: (year, name) => `, including ${name} before ${year}`,
     monthsHead: ["Month", "Average low", "Average high", "Lowest", "Highest", "Average rain"],
-    footerData: "Data:", footerLive: "live readings and forecast through", footerPlaces: "place names from",
+    footerData: "Data:", footerLive: "live readings, warnings and forecast through", footerPlaces: "place names from",
     footerNote: "The newest days have not been fully checked by DWD and can still change.",
   },
   de: {
@@ -452,11 +507,20 @@ const TEXT = {
     humidity: "Luftfeuchtigkeit", dewPoint: "Taupunkt", gusts: "Böen, letzte Stunde", rainHour: "Regen, letzte Stunde", pressure: "Luftdruck",
     clouds: "Bewölkung", visibility: "Sichtweite", sunHour: "Sonne, letzte Stunde",
     forecast: "Vorhersage", loadingForecast: "Die Vorhersage wird geladen …", noForecast: "Der DWD hat für diese Station gerade keine Vorhersage.",
-    forecastText: "Vorhersage des DWD für diese Station. Die Prozentzahl ist die höchste Wahrscheinlichkeit für Regen oder Schnee an diesem Tag, Schnee zählt als Schmelzwasser.",
+    forecastText: "Vorhersage des DWD für diese Station. Wähle einen Tag, um ihn Stunde für Stunde zu sehen. Die Prozentzahl ist die höchste Wahrscheinlichkeit für Regen oder Schnee an diesem Tag, Schnee zählt als Schmelzwasser.",
     laterDays: "Die späteren Tage sind unsicherer.", moreDays: n => n === 1 ? "1 weiteren Tag anzeigen" : `${n} weitere Tage anzeigen`, fewerDays: "Weniger Tage anzeigen",
     forecastAway: (km, height) => `Sie gilt für einen Ort in ${km} km Entfernung, ${height}.`,
     today: "Heute", tomorrow: "Morgen", day: "Tag", weather: "Wetter", lowHigh: "Tiefst- und Höchstwert, °C",
     rainAndSnow: "Regen oder Schnee, mm", gustsUnit: "Böen, km/h",
+    hourly: day => `${day}, Stunde für Stunde`,
+    hourRows: { time: "Uhr", icon: "Wetter", temperature: "°C", rain: "Regen, mm", chance: "Risiko, %", wind: "Wind, km/h", gust: "Böen, km/h" },
+    warnings: "Amtliche Warnungen", warningsBy: area => `Vom DWD herausgegeben für: ${area}.`, warningsMap: "Warnkarte des DWD",
+    warningsFailed: "Die Warnungen des DWD ließen sich nicht laden. Es kann also welche geben, die hier fehlen.",
+    level: n => `Stufe ${n} von 4`, early: "Vorabinformation: ",
+    dayTime: (day, time) => `${day} ${time} Uhr`,
+    during: (from, to) => from ? `Von ${from} ${to ? "bis " + to : "bis auf Weiteres"}` : to ? `Bis ${to}` : "Bis auf Weiteres",
+    onlyHeights: (above, below) => above && below ? `nur zwischen ${above} und ${below}\u00a0m` : above ? `nur oberhalb von ${above}\u00a0m` : `nur unterhalb von ${below}\u00a0m`,
+    elsewhere: (n, more, where, height) => `${n} ${more ? "weitere " : ""}${n === 1 ? "Warnung" : "Warnungen"} nur für ${{ higher: "höhere Lagen", lower: "tiefere Lagen", both: "andere Höhenlagen" }[where]} (diese Station: ${height}\u00a0m)`,
     dayTitle: "Temperatur der letzten 24 Stunden in °C", temperature: "Temperatur", asTable: "Als Tabelle anzeigen",
     scaleTitle: (value, date) => `${value} im Vergleich zu jedem ${date} seit Messbeginn`,
     now: "Jetzt", coldest: "Kältester Wert", warmest: "Wärmster Wert",
@@ -492,7 +556,7 @@ const TEXT = {
     monthsText: (from, to) => `Durchschnittswerte und Rekorde aus der gesamten Messreihe, ${from} bis ${to}`,
     monthsBefore: (year, name) => `, vor ${year} von der Station ${name}`,
     monthsHead: ["Monat", "Ø Tiefstwert", "Ø Höchstwert", "Tiefster Wert", "Höchster Wert", "Ø Regen"],
-    footerData: "Daten:", footerLive: "aktuelle Messwerte und Vorhersage über", footerPlaces: "Ortsnamen von",
+    footerData: "Daten:", footerLive: "aktuelle Messwerte, Warnungen und Vorhersage über", footerPlaces: "Ortsnamen von",
     footerNote: "Die neuesten Tage hat der DWD noch nicht abschließend geprüft, sie können sich noch ändern.",
   },
 };
@@ -522,6 +586,7 @@ function switchLanguage() {
   if (!chosen) return;
   if (!liveData || !historyData) return choose(chosen);  // still loading, or an error is showing
   showHeading();
+  showWarnings();
   showLive();
   if (forecastData) showForecast(); else loadForecast();
   showHistory();
@@ -553,8 +618,11 @@ function shape(tag, attributes, parent) {
 }
 
 /* ---- numbers and dates ---- */
-const number = (value, digits = 1) => value == null ? "–"
-  : value.toLocaleString(T.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace("-", "−");
+const number = (value, digits = 1) => {
+  if (value == null) return "–";
+  const text = value.toLocaleString(T.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return text.replace("-", /[1-9]/.test(text) ? "−" : "");  // no minus in front of a zero
+};
 const degrees = value => value == null ? "–" : number(value) + "°";
 
 // A temperature has the same colour wherever it appears, from blue for cold to red for hot.
@@ -596,8 +664,9 @@ async function getJSON(url) {
 }
 
 /* ---- station picker ---- */
-const asked = { live: 0, forecast: 0 };  // when each was last asked for
+const asked = { live: 0, warnings: 0, forecast: 0 };  // when each was last asked for
 let stations = [], chosen = null, period = "all", liveData = null, forecastData = null, historyData = null;
+let warningData = null, warningsFrom = 0, warningsFailed = false;  // the last answer, when it came, and whether asking failed since
 const ENGLISH = { munich: "munchen", cologne: "koln", nuremberg: "nurnberg", hanover: "hannover", bavaria: "bayern",
   saxony: "sachsen", hesse: "hessen", thuringia: "thuringen", "lower saxony": "niedersachsen",
   "north rhine-westphalia": "nordrhein-westfalen", "rhineland-palatinate": "rheinland-pfalz" };
@@ -741,7 +810,8 @@ function choose(id) {
   const station = stations.find(s => s.id === id);
   if (!station) return;
   chosen = id;
-  liveData = forecastData = historyData = null;
+  liveData = forecastData = historyData = warningData = null;
+  warningsFailed = false;
   try { localStorage.setItem("station", id); } catch {}
   if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
   filterStations();
@@ -758,6 +828,8 @@ function choose(id) {
   notice("live-notice", T.loadingLive);
   notice("forecast-notice", T.loadingForecast);
   notice("history-notice", T.loadingHistory);
+  showWarnings();
+  loadWarnings();
   loadLive();
   loadForecast();
   loadHistory();
@@ -769,6 +841,95 @@ function showHeading() {
   document.title = T.pageTitle(station.name);
 }
 function notice(id, text) { $(id).textContent = text || ""; $(id).hidden = !text; }
+
+/* ---- official warnings ---- */
+const TURN = '<svg class="turn" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
+
+async function loadWarnings() {
+  const id = chosen;
+  asked.warnings = Date.now();
+  try {
+    const data = await getJSON("/api/warnings?id=" + id);
+    if (id !== chosen) return;
+    warningData = data;
+    warningsFrom = Date.now();
+    warningsFailed = false;
+  } catch {
+    if (id !== chosen) return;
+    warningsFailed = true;
+  }
+  showWarnings();
+}
+
+/* DWD writes its events in capitals: "SCHWERES GEWITTER mit ORKANBÖEN" becomes "Schweres Gewitter mit Orkanböen". */
+const SMALL = /^(mit|und|oder|vor|(extrem|heftig|ergiebig|schwer|leicht|streng|stark|orkanartig)(e[mnrs]?)?)$/;
+function eventName(event) {
+  const name = event.replace(/[A-ZÄÖÜ]{2,}/g, word => {
+    const small = word.toLowerCase();
+    return word === "UV" ? word : SMALL.test(small) ? small : word[0] + small.slice(1);
+  });
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+/* "today 22:00", "Saturday 06:00": warnings never reach further than a few days. */
+const germanDay = time => new Date(time).toLocaleDateString("en-CA", { timeZone: ZONE });
+function dayTime(iso) {
+  const days = Math.round((asDate(germanDay(iso)) - asDate(germanDay(Date.now()))) / 86400000);
+  const day = days === 0 ? T.today.toLowerCase() : days === 1 ? T.tomorrow.toLowerCase()
+    : days > 1 && days < 7 ? new Date(iso).toLocaleDateString(T.locale, { weekday: "long", timeZone: ZONE })
+    : longDate(germanDay(iso));
+  return T.dayTime(day, clock(iso));
+}
+
+let warningsShown = "";
+function showWarnings() {
+  const now = Date.now(), box = $("warnings"), station = stations.find(s => s.id === chosen);
+  const current = (warningData ? warningData.warnings : []).filter(w => !w.to || new Date(w.to) > now).map(w => {
+    const text = w[language].event ? w[language] : w.de;
+    const heights = w.above || w.below ? T.onlyHeights(w.above && number(w.above, 0), w.below && number(w.below, 0)) : "";
+    return { ...w, name: (w.early && !/^vorab/i.test(text.event) ? T.early : "") + eventName(text.event), text: text.text, advice: text.advice,
+      notes: [!w.health && T.level(w.level), heights].filter(Boolean).join(", "),
+      when: T.during(new Date(w.from) > now ? dayTime(w.from) : "", w.to && dayTime(w.to)) };
+  });
+  // Old warnings are better than none, but after half an hour without an answer the page says so.
+  const failed = warningsFailed && (!warningData || now - warningsFrom > 30 * 60000);
+  const shown = JSON.stringify([chosen, language, failed, current]);
+  if (shown === warningsShown) return;  // nothing new: whatever is folded out stays as it is
+  warningsShown = shown;
+
+  const open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.id));
+  const fold = (id, className, summary, ...content) => {
+    const node = el("details", { className, open: open.has(id) }, el("summary"), ...content);
+    node.dataset.id = id;
+    node.firstChild.innerHTML = TURN;
+    node.firstChild.prepend(...summary);
+    return node;
+  };
+  const sign = level => {
+    const node = el("span", { className: level > 2 ? "sign dark-level" : "sign" });
+    node.style.setProperty("--level", `var(--w${level})`);
+    node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="area" d="M12 4 21 20H3Z"/><path class="bang" d="M12 9.5v5M12 17.6h.01"/></svg>';
+    return node;
+  };
+  const item = w => {
+    const node = fold(String(w.id), "warning", [sign(w.level), el("span", {},
+      el("b", { textContent: w.name }), el("span", { className: "small", textContent: [w.when, w.notes].filter(Boolean).join(", ") }))],
+      el("div", { className: "body" }, ...[w.text, w.advice].filter(Boolean).map(text => el("p", { textContent: text.trim() }))));
+    node.style.setProperty("--level", `var(--w${w.level})`);
+    return node;
+  };
+  const here = current.filter(w => !w.elsewhere), others = current.filter(w => w.elsewhere);
+  box.replaceChildren(...here.map(item));
+  if (others.length) {
+    const where = new Set(others.map(w => w.elsewhere));
+    const text = T.elsewhere(others.length, here.length > 0, where.size > 1 ? "both" : [...where][0], number(station.height, 0));
+    box.append(fold("elsewhere", "elsewhere", [sign(Math.max(...others.map(w => w.level))), el("span", { textContent: text })], ...others.map(item)));
+  }
+  if (current.length) box.append(el("p", { className: "small quiet" }, T.warningsBy(warningData.area) + " ",
+    el("a", { href: "https://www.dwd.de/DE/wetter/warnungen_gemeinden/warnWetter_node.html", target: "_blank", rel: "noopener", textContent: T.warningsMap })));
+  if (failed) box.append(el("p", { className: "small quiet", textContent: T.warningsFailed }));
+  box.hidden = !box.hasChildNodes();
+}
 
 /* ---- the weather now ---- */
 const skyName = icon => (icon || "").replace(/^partly-cloudy-.*/, "partly").replace(/^clear-.*/, "clear");
@@ -871,17 +1032,27 @@ const SKY = {
   snow: CLOUD + flakes([8.5, 18], [12.3, 18], [16.1, 18], [10.4, 21.3], [14.2, 21.3]),
   hail: CLOUD + drops(9.5, 13.5) + flakes([16.5, 18.3], [16.5, 21.3]),
   thunderstorm: CLOUD + '<path class="sun-part" d="M12.8 13l-2.6 4.3h3.6L11.2 22"/>',
+  "clear-night": '<path class="sun-part disc" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>',
 };
+SKY["partly-cloudy-night"] = '<path class="sun-part disc" stroke-width="3" transform="translate(9.6 -.8) scale(.56)" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>'
+  + SKY.partly.slice(SKY.partly.indexOf('<path class="cloud-part"'));
+function skyIcon(icon) {
+  const sky = el("div", { className: "sky", title: condition(icon) });
+  sky.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SKY[icon] || SKY[skyName(icon)] || ""}</svg>`;
+  sky.append(el("span", { textContent: condition(icon) }));
+  return sky;
+}
 
 const FIRST_DAYS = 4;
-let allDays = false;  // stays as chosen when the station changes or new values arrive
+let allDays = false;  // stays as chosen when the station changes or new values arrive,
+const openDays = new Set();  // and so do the days that are shown hour by hour
 
 async function loadForecast() {
   const id = chosen;
   asked.forecast = Date.now();
   try {
     const data = await getJSON("/api/forecast?id=" + id);
-    if (id !== chosen) return;
+    if (id !== chosen || JSON.stringify(data) === JSON.stringify(forecastData)) return;
     forecastData = data;
     showForecast();
   } catch (error) {
@@ -903,27 +1074,72 @@ function showForecast() {
   const from = Math.min(...days.map(d => d.low)), to = Math.max(...days.map(d => d.high));
   const at = v => (v - from) / (to - from || 1) * 100;
   const today = days.findIndex(d => d.today);
-  $("forecast-days").replaceChildren(...days.map((d, i) => {
+  const body = $("forecast-days"), focused = body.contains(document.activeElement) && document.activeElement.dataset.day;
+  const scrolled = new Map([...body.querySelectorAll(".strip")].map(strip => [strip.dataset.of, strip.scrollLeft]));
+  body.replaceChildren(...days.flatMap((d, i) => {
     const format = options => asDate(d.date).toLocaleDateString(T.locale, { ...options, timeZone: "UTC" });
     const name = d.today ? T.today : today >= 0 && i === today + 1 ? T.tomorrow : format({ weekday: "short" });
-    const sky = el("div", { className: "sky" });
-    const text = condition(d.icon);
-    sky.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SKY[skyName(d.icon)] || ""}</svg>`;
-    sky.append(el("span", { textContent: text }));
-    sky.title = text;
     const bar = el("i");
     bar.style.left = `min(${at(d.low)}%, 100% - 8px)`;
     bar.style.width = at(d.high) - at(d.low) + "%";
     bar.style.background = heatBar(d.low, d.high);
-    const row = el("tr", {},
-      el("th", { scope: "row" }, el("b", { textContent: name }), " ", el("span", { className: "small quiet", textContent: format({ day: "numeric", month: "short" }) })),
-      el("td", {}, sky),
+    const button = el("button", { type: "button" }, el("b", { textContent: name }), " ", el("span", { className: "small quiet", textContent: format({ day: "numeric", month: "short" }) }));
+    button.dataset.day = d.date;
+    button.lastChild.insertAdjacentHTML("beforeend", TURN);
+    const row = el("tr", { className: "day" },
+      el("th", { scope: "row" }, button),
+      el("td", {}, skyIcon(d.icon)),
       el("td", {}, el("div", { className: "range" }, el("span", { textContent: degrees(d.low) }), el("div", {}, bar), el("span", { textContent: degrees(d.high) }))),
       el("td", {}, el("span", { className: d.rain >= 0.1 ? "wet" : "quiet", textContent: number(d.rain) }), " ", el("span", { className: "small quiet chance", textContent: d.chance == null ? "" : T.percent(d.chance) })),
       el("td", { textContent: number(d.gust, 0) }));
     row.hidden = !allDays && i >= FIRST_DAYS;
-    return row;
+    const hours = el("tr", { className: "hours" }, el("td", { colSpan: 5 }));
+    const unfold = () => {
+      const open = openDays.has(d.date);
+      row.classList.toggle("open", open);
+      button.setAttribute("aria-expanded", String(open));
+      hours.hidden = row.hidden || !open;
+      if (open && !hours.firstChild.firstChild) hours.firstChild.append(hourStrip(d, T.hourly(`${name}, ${format({ day: "numeric", month: "long" })}`)));
+    };
+    row.addEventListener("click", () => {  // a click on the button arrives here too
+      if (!openDays.delete(d.date)) openDays.add(d.date);
+      unfold();
+    });
+    unfold();
+    return [row, hours];
   }));
+  for (const strip of body.querySelectorAll(".strip")) strip.scrollLeft = scrolled.get(strip.dataset.of) || 0;
+  if (focused) body.querySelector(`[data-day="${focused}"]`)?.focus();
+}
+
+/* One day from left to right, an hour in each column. */
+function hourStrip(day, label) {
+  const cells = {
+    icon: h => el("td", {}, skyIcon(h.icon)),
+    temperature: h => {
+      const cell = el("td", { className: "temperature", textContent: number(h.temperature, 0) });
+      if (h.temperature != null) cell.style.setProperty("--at", heat(h.temperature));
+      return cell;
+    },
+    rain: h => {
+      if (!(h.rain >= 0.1)) return el("td", { className: "amount quiet", textContent: h.rain == null ? "–" : "0" });
+      const bar = el("i");
+      bar.style.height = Math.max(2, Math.min(h.rain, 5) * 6) + "px";  // 5 mm in an hour is heavy rain
+      return el("td", { className: "amount wet" }, bar, number(h.rain));
+    },
+    chance: h => el("td", { textContent: number(h.chance, 0) }),
+    wind: h => el("td", { textContent: number(h.wind, 0) }),
+    gust: h => el("td", { textContent: number(h.gust, 0) }),
+  };
+  const strip = el("div", { className: "strip", tabIndex: 0 }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { scope: "col", textContent: T.hourRows.time }),
+      ...day.hours.map(h => el("th", { scope: "col", textContent: clock(h.time).slice(0, 2) })))),
+    el("tbody", {}, ...Object.entries(cells).map(([key, cell]) =>
+      el("tr", {}, el("th", { scope: "row", textContent: T.hourRows[key] }), ...day.hours.map(cell))))));
+  strip.setAttribute("role", "region");
+  strip.setAttribute("aria-label", label);
+  strip.dataset.of = day.date;
+  return strip;
 }
 
 /* ---- history ---- */
@@ -1255,6 +1471,7 @@ function refresh() {
   if (!chosen || document.hidden) return;
   const due = (time, minutes) => Date.now() - time >= minutes * 60000;
   if (due(asked.live, 2)) loadLive();
+  if (due(asked.warnings, 5)) loadWarnings(); else showWarnings();  // some may have begun or ended in the meantime
   if (due(asked.forecast, 10)) loadForecast();
 }
 setInterval(refresh, 15000);
