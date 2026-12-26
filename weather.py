@@ -10,15 +10,17 @@ With Docker: see compose.yaml.
 Needs Python 3.9 or newer and an internet connection, nothing else.
 
 Data:  Deutscher Wetterdienst (DWD) open data
-       - live readings, warnings and forecast through https://brightsky.dev
+       - live readings, warnings, forecast and radar through https://brightsky.dev
        - snow depth and daily history from https://opendata.dwd.de
        GeoNames (https://www.geonames.org, CC BY 4.0): where towns and postal codes are
 Downloads are kept in the "cache" folder next to this file; it is safe to delete.
 """
 import argparse
 import calendar
+import base64
 import csv
 import datetime as dt
+import gzip
 import http.client
 import io
 import json
@@ -35,6 +37,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -847,6 +850,46 @@ def rain_by_month(days):
     return years
 
 
+SPECIAL_DAYS = {  # as DWD defines them
+    "hot": ("high", lambda value: value >= 30),
+    "summer": ("high", lambda value: value >= 25),
+    "frost": ("low", lambda value: value < 0),
+    "ice": ("high", lambda value: value < 0),
+}
+
+
+def special_days(days):
+    """How many hot, summer, frost and ice days every year had, and how many each month usually has.
+
+    There is no number for a year in which more than a tenth of the days is missing.
+    """
+    first, last = next(iter(days)), next(reversed(days))
+    measured, found = {}, {}
+    for day, values in days.items():
+        for key in ("high", "low"):
+            if values[key] is not None:
+                for when in (day.year, "%02d" % day.month):
+                    measured[key, when] = measured.get((key, when), 0) + 1
+        for kind, (key, belongs) in SPECIAL_DAYS.items():
+            if values[key] is not None and belongs(values[key]):
+                for when in (day.year, "%02d" % day.month):
+                    found[kind, when] = found.get((kind, when), 0) + 1
+    years = []
+    for year in range(first.year, last.year + 1):
+        expected = (min(last, dt.date(year, 12, 31)) - dt.date(year, 1, 1)).days + 1
+        row = {"year": year, "expected": expected,
+               "highs": measured.get(("high", year), 0), "lows": measured.get(("low", year), 0)}
+        for kind, (key, _) in SPECIAL_DAYS.items():
+            enough = measured.get((key, year), 0) >= 0.9 * expected
+            row[kind] = found.get((kind, year), 0) if enough else None
+        years.append(row)
+    usual = {}
+    for kind, (key, _) in SPECIAL_DAYS.items():
+        usual[kind] = [round(found.get((kind, "%02d" % m), 0) / measured[key, "%02d" % m] * MONTH_LENGTHS[m - 1], 2)
+                       if (key, "%02d" % m) in measured else None for m in range(1, 13)]
+    return {"years": years, "usual": usual}
+
+
 def history(sid, period_name, today, extend=True):
     station = get_station(sid)
     days = daily_values(sid)
@@ -887,6 +930,7 @@ def history(sid, period_name, today, extend=True):
         "step": step, "series": rows,
         "months": months(days),
         "rain_years": rain_by_month(days),
+        "special_days": special_days(days),
         "today": {
             "high": record(same_day, "high", max),
             "low": record(same_day, "low", min),
@@ -894,6 +938,107 @@ def history(sid, period_name, today, extend=True):
             "usual_low": mean(v["low"] for v in same_day.values()),
         },
     }
+
+
+# ----------------------------------------------------------------- rain radar
+
+RADAR_WIDTH, RADAR_HEIGHT = 1100, 1200  # DWD's grid has one value per square kilometre
+RADAR_REACH = 150  # km around the station
+RADAR_AGE = 120  # seconds; there is a new picture every five minutes
+RAIN_STEPS = (1, 5, 21, 42, 84, 417)  # in 0.01 mm per five minutes: 0.1, 0.6, 2.5, 5, 10 and 50 mm per hour
+
+
+def radar_grid(lat, lon):
+    """Where a place is on DWD's radar grid: x and y in km, with whole numbers in the middle of a cell.
+
+    The grid is a polar stereographic map, true to scale at 60 degrees north.
+    """
+    a, b = 6378137.0, 6356752.314140356
+    e = math.sqrt(1 - b * b / (a * a))
+
+    def t(degrees):
+        phi = math.radians(degrees)
+        return math.tan(math.pi / 4 - phi / 2) / ((1 - e * math.sin(phi)) / (1 + e * math.sin(phi))) ** (e / 2)
+
+    true = math.radians(60)
+    scale = a * math.cos(true) / math.sqrt(1 - (e * math.sin(true)) ** 2) / t(60)
+    r, angle = scale * t(lat), math.radians(lon - 10)
+    return (543196.83521776402 + r * math.sin(angle)) / 1000, (r * math.cos(angle) - 3622588.8619310018) / 1000
+
+
+# The strength of rain for every value below 256, for bytes.translate()
+_STRENGTHS = bytes(48 + sum(value >= step for step in RAIN_STEPS) for value in range(256))
+
+
+def rain_strengths(raw):
+    """Turn the radar's values (two bytes each, low byte first) into one digit each, from 0 for dry to 6."""
+    low, high = raw[0::2], raw[1::2]
+    digits = bytearray(low.translate(_STRENGTHS))
+    for match in re.finditer(rb"[^\0]", high):  # only very heavy rain needs the second byte
+        at = match.start()
+        digits[at] = 48 + sum(high[at] * 256 + low[at] >= step for step in RAIN_STEPS)
+    return bytes(digits)
+
+
+_radar = {}
+_radar_lock = threading.Lock()
+
+
+def radar(sid, area):
+    """The rain from an hour ago until two hours ahead, around the station or in all of Germany."""
+    station = get_station(sid)
+    if area not in ("station", "germany"):
+        raise NotFound("Unknown area: %s" % area)
+    key = sid if area == "station" else area
+    with _radar_lock:
+        for old in [k for k, (read_at, _) in _radar.items() if time.time() - read_at > RADAR_AGE]:
+            del _radar[old]
+        if key in _radar:
+            return _radar[key][1]
+    answer = read_radar(station if area == "station" else None)
+    with _radar_lock:
+        _radar[key] = (time.time(), answer)
+    return answer
+
+
+def read_radar(station):
+    now = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
+    query = {"format": "compressed", "date": (now - dt.timedelta(minutes=62)).isoformat(),
+             "last_date": (now + dt.timedelta(minutes=122)).isoformat()}
+    if station:
+        query.update(lat=station["lat"], lon=station["lon"], distance=RADAR_REACH * 1000)
+    answer = brightsky("/radar", query)
+    if not answer or not answer["radar"]:
+        raise NotFound("There is no radar picture.")
+    top, left, bottom, right = answer.get("bbox") or (0, 0, RADAR_HEIGHT - 1, RADAR_WIDTH - 1)
+    width, height = right - left + 1, bottom - top + 1
+    step = 1 if station else 2  # all of Germany is shown smaller, so every other value will do
+    frames = answer["radar"]
+    if not station:
+        # Every ten minutes, counted from the newest picture that was measured.
+        newest = max(i for i, frame in enumerate(frames) if frame["source"].endswith(frame["timestamp"]))
+        frames = frames[newest % 2::2]
+    result = {"left": left, "top": top, "width": len(range(0, width, step)), "height": len(range(0, height, step)),
+              "step": step, "frames": []}
+    if station:
+        x, y = radar_grid(station["lat"], station["lon"])
+        result.update(x=round(x, 2), y=round(y, 2))
+    for frame in frames:
+        raw = zlib.decompress(base64.b64decode(frame["precipitation_5"]))
+        if len(raw) != 2 * width * height:
+            raise ValueError("The radar picture has an unexpected size.")
+        digits = rain_strengths(raw)
+        if step > 1:
+            digits = b"".join(digits[row * width:(row + 1) * width:step] for row in range(0, height, step))
+        shown = {"time": frame["timestamp"], "ahead": not frame["source"].endswith(frame["timestamp"]),
+                 "cells": digits.decode()}
+        if station:  # mm per hour, averaged over the nine square kilometres around the station
+            column, row = round(x) - left, round(y) - top
+            around = [2 * (r * width + c) for r in range(row - 1, row + 2) for c in range(column - 1, column + 2)
+                      if 0 <= r < height and 0 <= c < width]
+            shown["here"] = round(sum(raw[i] + 256 * raw[i + 1] for i in around) / len(around) * 0.12, 2)
+        result["frames"].append(shown)
+    return result
 
 
 # ----------------------------------------------------------------- comparison
@@ -980,6 +1125,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_json(200, official_warnings(query.get("id", "")))
             if url.path == "/api/forecast":
                 return self.reply_json(200, forecast(query.get("id", "")))
+            if url.path == "/api/radar":
+                return self.reply_json(200, radar(query.get("id", ""), query.get("area", "station")))
+            if url.path == "/map.json":
+                return self.reply(200, (HERE / "map.json").read_bytes(), "application/json")
             if url.path == "/api/compare":
                 return self.reply_json(200, side_by_side(query.get("id", ""), query.get("with", "")))
             if url.path == "/api/history":
@@ -1007,6 +1156,9 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status, body, kind):
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if len(body) > 20000 and kind != "image/png" and "gzip" in self.headers.get("Accept-Encoding", ""):
+            body = gzip.compress(body, 5)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

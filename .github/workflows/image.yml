@@ -4,7 +4,7 @@ name: Image
 on:
   push:
     branches: [main]
-    paths: [weather.py, index.html, icon.png, Dockerfile, .dockerignore, .github/workflows/image.yml]
+    paths: [weather.py, index.html, icon.png, map.json, Dockerfile, .dockerignore, .github/workflows/image.yml]
   schedule:
     - cron: "17 3 * * 1"  # every Monday, to pick up fixes in Python and Alpine
   workflow_dispatch:
@@ -43,6 +43,7 @@ jobs:
           get() { curl -sSf --max-time 60 --retry 6 --retry-delay 10 --retry-all-errors "http://localhost:8420$1"; }
           get / | grep -c '<title>'
           get /icon.png | cmp - icon.png
+          get /map.json | cmp - map.json
           get '/manifest.webmanifest?lang=de' | jq -e '.icons[0].src == "/icon.png"'
           get /api/stations | jq -e 'length > 300'
           get '/api/places?q=Paderborn' | jq -e '.[0].name == "Paderborn"'
@@ -52,7 +53,9 @@ jobs:
           for id in 05800 01832 03379; do get "/api/live?id=$id"; done | jq -es 'any(.[]; .snow.depth != null)'
           get '/api/warnings?id=03028' | jq -e '.area == "Stadt Bad Lippspringe" and (.warnings | type == "array")'
           get '/api/forecast?id=03028' | jq -e '(.days | length > 5) and (.days[1].hours | length > 20) and (.days[0].rains | length > 20)'
-          get '/api/history?id=03028&period=all' | jq -e '.records.high.value > 30 and (.rain_years | length > 20 and all(.months | length == 12) and any(.rain != null))'
+          get '/api/radar?id=03028' | jq -e '(.frames | length > 20 and all(.cells | length == 301 * 301)) and any(.frames[]; .ahead) and any(.frames[]; .ahead | not)'
+          get '/api/radar?id=03028&area=germany' | jq -e '.frames | length > 10 and all(.cells | length == 550 * 600)'
+          get '/api/history?id=03028&period=all' | jq -e '.records.high.value > 30 and (.rain_years | length > 20 and all(.months | length == 12) and any(.rain != null)) and (.special_days.years | length > 20 and any(.hot != null) and any(.frost > 0))'
           get '/api/compare?id=03028&with=05800' | jq -e '[.sides[].typical.mean] | length == 2 and all(. != null)'
           docker exec weather python -V
 

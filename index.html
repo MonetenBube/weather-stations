@@ -27,6 +27,7 @@ applyTheme();
   --select: #dceafb; --rain-text: #1b68c4; --sun: #bd7c00; --cloud: #e6eaef;
   --one: #257de0; --two: #a8690a;  /* the two stations of a comparison */
   --w1: #f2c200; --w2: #f28a00; --w3: #d91f26; --w4: #8a2be2;  /* DWD's colours for warnings, level 1 to 4 */
+  --r1: #a5d0f7; --r2: #5fa8ee; --r3: #1f74d6; --r4: #174f9e; --r5: #7a2fb8; --r6: #cf1a8c;  /* rain on the radar */
   /* temperatures from cold to hot, see HEAT in the script */
   --t0: #5a49c9; --t1: #2072d5; --t2: #068b96; --t3: #418e47; --t4: #a17904; --t5: #cc6004; --t6: #cd171e;
 }
@@ -38,6 +39,7 @@ applyTheme();
   --select: #14304f; --rain-text: #4b9df3; --sun: #f2b632; --cloud: #262b31;
   --one: #338ced; --two: #e3b842;
   --w1: #f5cf2e; --w2: #f79a2b; --w3: #f2555a; --w4: #b07af5;
+  --r1: #245a94; --r2: #3079c6; --r3: #4ba3f7; --r4: #9fd0ff; --r5: #c69bff; --r6: #ff6fcb;
   --t0: #9087f6; --t1: #4ba3f7; --t2: #30c8cf; --t3: #71cd76; --t4: #e3b842; --t5: #f68c36; --t6: #f8554c;
 }
 * { box-sizing: border-box; }
@@ -249,12 +251,48 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 .key.two { border-top: 3px dashed var(--two); }
 .legend .key { display: inline-block; margin: 0 6px 0 0; vertical-align: middle; height: 0; background: none; }
 
+/* ---- rain radar ---- */
+.radar { display: grid; grid-template-columns: minmax(0, 540px) minmax(0, 1fr); gap: 16px 32px; margin-top: 14px; }
+.radar .periods { margin: 0 0 20px; }
+#radar-text { margin-top: 6px; font-weight: 600; }
+.radar-map { position: relative; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.radar-map canvas, .radar-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radar-map path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.radar-map .states { stroke: color-mix(in oklab, var(--ink-2) 55%, var(--surface)); stroke-width: 1; }
+.radar-map .coast { stroke: var(--ink-2); stroke-width: 1; }
+.radar-map .borders { stroke: var(--ink-2); stroke-width: 1.6; }
+.radar-map text { fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-linejoin: round; }
+.radar-map .town { fill: var(--ink-2); }
+.radar-map .own { font-weight: 650; }
+.radar-map .place { fill: var(--ink); stroke: var(--surface); }
+.radar-bar { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.radar-bar button { flex: none; width: 40px; height: 36px; padding: 0; display: grid; place-items: center; border: 1px solid var(--axis); border-radius: 8px; background: none; }
+.radar-bar button:hover { background: var(--select); }
+.radar-bar svg { width: 16px; height: 16px; fill: currentColor; }
+.radar-slider { position: relative; flex: 1; padding-bottom: 14px; margin-top: 14px; }
+.radar-slider input { display: block; width: 100%; height: 20px; margin: 0; accent-color: var(--cold); }
+.radar-slider span { position: absolute; top: 20px; translate: -50%; font-size: 12px; line-height: 14px; color: var(--ink-2); }
+#radar-time { margin-top: 4px; }
+#radar-time b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.strengths { display: grid; grid-template-columns: auto auto 1fr; gap: 5px 12px; margin: 18px 0; padding: 0; list-style: none; font-size: 13px; }
+.strengths li { display: contents; }
+.strengths i { display: inline-block; width: 18px; height: 12px; }
+.strengths i:first-child { border-radius: 3px 0 0 3px; }
+.strengths i:last-child { border-radius: 0 3px 3px 0; }
+.strengths i:only-child { width: 36px; border-radius: 3px; }
+.strengths div { white-space: nowrap; line-height: 18px; }
+#day-radar { margin-top: 14px; }
+#day-radar button { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 2px; }
+
 /* ---- charts and tables ---- */
 .chart { margin-top: 32px; }
 #day-chart { margin-top: 44px; }
 .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; align-items: baseline; }
 .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; }
+.two-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; }
+.two-charts .chart { margin-top: 22px; }
+.two-charts .legend { flex-basis: 100%; }
 .plot { position: relative; margin-top: 8px; }
 .plot svg.choosable { cursor: pointer; }
 .plot svg:focus:not(:focus-visible) { outline: none; }
@@ -271,7 +309,8 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 .plot text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .plot text.mark { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--page); stroke-width: 4px; }
 .tip { position: absolute; top: 0; left: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
-  border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.45; white-space: nowrap; z-index: 2; }
+  border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.45; white-space: nowrap; z-index: 2; max-width: 100%; }
+.tip .quiet { white-space: normal; }
 .tip b { font-weight: 650; }
 .tip i { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 6px; }
 details { margin-top: 6px; }
@@ -287,7 +326,10 @@ tbody th { font-weight: 500; }
 footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--grid); max-width: 75ch; }
 a { color: inherit; }
 
-@media (max-width: 1100px) { .now { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) {
+  .now, .two-charts, .radar { grid-template-columns: minmax(0, 1fr); }
+  .radar-main { max-width: 540px; }
+}
 @media (max-width: 860px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .picker { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--grid); }
@@ -389,6 +431,7 @@ a { color: inherit; }
       <div class="day-so-far" id="day" hidden>
         <h3 id="day-title"></h3>
         <dl class="readings" id="day-list"></dl>
+        <p class="small" id="day-radar" hidden><span></span> <button type="button" data-t="toRadar"></button></p>
       </div>
 
       <section id="warnings-section" hidden>
@@ -406,6 +449,32 @@ a { color: inherit; }
             <tbody id="forecast-days"></tbody>
           </table>
           <button class="plain" id="more-days" type="button" aria-controls="forecast-days"></button>
+        </div>
+      </section>
+
+      <section id="radar-section">
+        <h2 data-t="radarTitle"></h2>
+        <p class="notice" id="radar-notice"></p>
+        <div id="radar" hidden>
+          <p id="radar-text"></p>
+          <div class="radar">
+            <div class="radar-main">
+              <div class="radar-map" id="radar-map"><canvas id="radar-rain"></canvas><svg id="radar-lines" role="img"></svg></div>
+              <div class="radar-bar">
+                <button type="button" id="radar-play"></button>
+                <div class="radar-slider"><input type="range" min="0" step="1" id="radar-slider" data-t-label="radarSlider"><span id="radar-now" data-t="radarNow" aria-hidden="true"></span></div>
+              </div>
+              <p id="radar-time"><b></b> <span class="quiet"></span></p>
+            </div>
+            <div>
+              <div class="periods" id="radar-areas">
+                <button type="button" data-area="station" data-t="radarAround"></button>
+                <button type="button" data-area="germany" data-t="radarGermany"></button>
+              </div>
+              <ul class="strengths" id="radar-key"></ul>
+              <p class="small quiet" data-t="radarNote"></p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -455,6 +524,27 @@ a { color: inherit; }
               <div class="plot"></div>
               <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="days-section" hidden>
+        <h2 data-t="daysTitle"></h2>
+        <p class="small quiet" id="days-text"></p>
+        <div class="two-charts">
+          <div class="chart" id="hot-chart">
+            <div class="chart-head"><h3 data-t="hotTitle"></h3>
+              <div class="legend"><span><i style="background:var(--warm);height:10px;width:10px;border-radius:2px"></i><span data-t="hotDays"></span></span><span><i style="background:var(--ink)"></i><span></span></span></div></div>
+            <p class="small quiet" hidden data-t="hotNever"></p>
+            <div class="plot"></div>
+            <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
+          </div>
+          <div class="chart" id="frost-chart">
+            <div class="chart-head"><h3 data-t="frostTitle"></h3>
+              <div class="legend"><span><i style="background:var(--cold);height:10px;width:10px;border-radius:2px"></i><span data-t="frostDays"></span></span><span><i style="background:var(--ink)"></i><span></span></span></div></div>
+            <p class="small quiet" hidden data-t="frostNever"></p>
+            <div class="plot"></div>
+            <details><summary data-t="asTable"></summary><div class="scroll"></div></details>
           </div>
         </div>
       </section>
@@ -618,18 +708,34 @@ const TEXT = {
     temperatureTitle: { day: "Highest and lowest temperature of each day, °C", month: "Highest and lowest temperature of each month, °C", year: "Highest and lowest temperature of each year, °C" },
     rainTitle: { day: "Rain and melted snow per day, mm", month: "Rain and melted snow per month, mm", year: "Rain and melted snow per year, mm" },
     rainMonths: "Rain and melted snow month by month, mm", yearBefore: "Previous year", yearAfter: "Next year",
-    usualAmount: "Usual amount", usualYear: sum => `Usual amount: ${sum} mm`, usualByThen: (date, sum) => `Up to ${date}, usual by then: ${sum} mm`, usually: "Usual", most: "Most", least: "Least", chooseYear: "Click to see its months", chooseAbove: "Click a year in the graph above to see its months.",
+    usualAmount: "Usual amount", usualYear: sum => `Usual amount: ${sum} mm`, usualByThen: (date, amount) => `Up to ${date}, usual by then: ${amount}`, usually: "Usual", most: "Most", least: "Least", chooseYear: "Click to see its months", chooseAbove: "Click a year in the graph above to see its months.",
     rainOfYear: (sum, year, share, until) => `${sum} mm ${until ? `in ${year} up to ${until}` : `in ${year}`}${share == null ? "" : `, ${
       share ? `${Math.abs(share)}% ${share > 0 ? "more" : "less"} than usual` : "about the usual amount"}${until ? " by that day" : ""}`}.`,
     rainYearGaps: year => `Too many days are missing in ${year} for a total of the year.`,
     highest: "Highest", lowest: "Lowest", average: "Average", dayAverage: "Day’s average", rain: "Rain",
     measuredAt: name => `Measured at ${name}`, missing: (n, all) => `${n} of ${all} days missing`, upTo: date => `Up to ${date}`,
     noValue: "No value", arrowKeys: "Use the arrow keys to read single values.",
+    radarTitle: "Rain radar", loadingRadar: "Loading the radar …", toRadar: "Show the radar",
+    radarAround: "150 km around", radarGermany: "Germany", radarSlider: "Time of the radar picture", radarPlay: "Play", radarPause: "Pause",
+    radarNow: "now", minutesAgo: n => `${n} minutes ago`, inMinutes: n => `in ${n} minutes, forecast`,
+    radarNote: "DWD’s radar measures rain and snow for every square kilometre, every five minutes. The pictures after “now” are a forecast, which becomes less certain the further it looks ahead.",
+    radarLabel: name => `Map with the rain around ${name}`, radarLabelGermany: "Map with the rain in Germany",
+    strengths: [["light", "up to 2.5 mm an hour"], ["moderate", "up to 10 mm"], ["heavy", "up to 50 mm"], ["very heavy", "more than 50 mm"]],
+    rainKinds: ["Light rain", "Moderate rain", "Heavy rain", "Very heavy rain"], wetKinds: ["Light rain or snow", "Moderate rain or snow", "Heavy rain or snow", "Very heavy rain or snow"],
+    radarDry: "No rain or snow for the next two hours.", radarDryUntil: time => `No rain or snow until ${time}.`,
+    radarSoon: (what, minutes, time) => `${what} in about ${minutes} minutes, around ${time}.`,
+    radarStops: (what, time) => `${what} now, probably until about ${time}.`,
+    radarStays: what => `${what} now, and probably for the next two hours.`, radarStaysUntil: (what, time) => `${what} now, probably until after ${time}.`,
+    radarOld: time => `The last radar picture is from ${time}. There is no newer one at the moment.`,
+    daysTitle: "Hot and frosty days", daysText: (from, to) => `Counted over the station’s whole record, ${from} to ${to}`,
+    hotTitle: "Hot days per year", hotDays: "30° or more", summerDays: "25° or more", hotNever: "It has never reached 30° here.",
+    frostTitle: "Frosty days per year", frostDays: "Below 0° at times", iceDays: "Below 0° all day", frostNever: "It has never been below 0° here.",
+    countDays: n => n === "1" ? "1 day" : `${n} days`, usualDays: days => `Usual: ${days}`,
     monthsTitle: "What each month is usually like",
     monthsText: (from, to) => `Averages and records from the station’s whole record, ${from} to ${to}`,
     monthsBefore: (year, name) => `, including ${name} before ${year}`,
     monthsHead: ["Month", "Average low", "Average high", "Lowest", "Highest", "Average rain"],
-    footerData: "Data:", footerLive: "live readings, warnings and forecast through", footerPlaces: "place names from",
+    footerData: "Data:", footerLive: "live readings, warnings, forecast and radar through", footerPlaces: "place names from",
     footerNote: "The newest days have not been fully checked by DWD and can still change.",
   },
   de: {
@@ -731,18 +837,35 @@ const TEXT = {
     temperatureTitle: { day: "Höchste und tiefste Temperatur pro Tag in °C", month: "Höchste und tiefste Temperatur pro Monat in °C", year: "Höchste und tiefste Temperatur pro Jahr in °C" },
     rainTitle: { day: "Regen und geschmolzener Schnee pro Tag in mm", month: "Regen und geschmolzener Schnee pro Monat in mm", year: "Regen und geschmolzener Schnee pro Jahr in mm" },
     rainMonths: "Regen und geschmolzener Schnee nach Monaten in mm", yearBefore: "Voriges Jahr", yearAfter: "Nächstes Jahr",
-    usualAmount: "Übliche Menge", usualYear: sum => `Übliche Menge: ${sum} mm`, usualByThen: (date, sum) => `Bis ${date}, üblich bis dahin: ${sum} mm`, usually: "Üblich", most: "Höchstwert", least: "Tiefstwert", chooseYear: "Klick zeigt die Monate", chooseAbove: "Klick oben auf ein Jahr, um seine Monate zu sehen.",
+    usualAmount: "Übliche Menge", usualYear: sum => `Übliche Menge: ${sum} mm`, usualByThen: (date, amount) => `Bis ${date}, üblich bis dahin: ${amount}`, usually: "Üblich", most: "Höchstwert", least: "Tiefstwert", chooseYear: "Klick zeigt die Monate", chooseAbove: "Klick oben auf ein Jahr, um seine Monate zu sehen.",
     rainOfYear: (sum, year, share, until) => `${sum} mm ${until ? `im Jahr ${year} bis zum ${until}` : `im Jahr ${year}`}${share == null ? "" : `, ${
       share ? `${Math.abs(share)} % ${share > 0 ? "mehr" : "weniger"} als ${until ? "bis dahin " : ""}üblich` : `etwa so viel wie ${until ? "bis dahin " : ""}üblich`}`}.`,
     rainYearGaps: year => `Im Jahr ${year} fehlen zu viele Tage für eine Jahressumme.`,
     highest: "Höchstwert", lowest: "Tiefstwert", average: "Mittelwert", dayAverage: "Tagesmittel", rain: "Regen",
     measuredAt: name => `Gemessen an der Station ${name}`, missing: (n, all) => `${n} von ${all} Tagen ${n === 1 ? "fehlt" : "fehlen"}`, upTo: date => `Bis ${date}`,
     noValue: "Kein Wert", arrowKeys: "Mit den Pfeiltasten lassen sich einzelne Werte ablesen.",
+    radarTitle: "Regenradar", loadingRadar: "Das Radar wird geladen …", toRadar: "Radar anzeigen",
+    radarAround: "150 km Umkreis", radarGermany: "Deutschland", radarSlider: "Uhrzeit des Radarbilds", radarPlay: "Abspielen", radarPause: "Anhalten",
+    radarNow: "jetzt", minutesAgo: n => `vor ${n} Minuten`, inMinutes: n => `in ${n} Minuten, Vorhersage`,
+    radarNote: "Das Radar des DWD misst Regen und Schnee alle fünf Minuten für jeden Quadratkilometer. Die Bilder nach „jetzt“ sind eine Vorhersage. Sie wird unsicherer, je weiter sie vorausschaut.",
+    radarLabel: name => `Karte mit dem Regen rund um ${name}`, radarLabelGermany: "Karte mit dem Regen in Deutschland",
+    strengths: [["leicht", "bis 2,5 mm pro Stunde"], ["mäßig", "bis 10 mm"], ["stark", "bis 50 mm"], ["sehr stark", "über 50 mm"]],
+    rainKinds: ["Leichter Regen", "Mäßiger Regen", "Starker Regen", "Sehr starker Regen"], wetKinds: ["Leichter Regen oder Schnee", "Mäßiger Regen oder Schnee", "Starker Regen oder Schnee", "Sehr starker Regen oder Schnee"],
+    radarDry: "In den nächsten zwei Stunden kein Regen oder Schnee.", radarDryUntil: time => `Kein Regen oder Schnee bis ${time} Uhr.`,
+    radarSoon: (what, minutes, time) => `${what} in etwa ${minutes} Minuten, gegen ${time} Uhr.`,
+    radarStops: (what, time) => `Jetzt ${what[0].toLowerCase() + what.slice(1)}, voraussichtlich bis etwa ${time} Uhr.`,
+    radarStays: what => `Jetzt ${what[0].toLowerCase() + what.slice(1)}, voraussichtlich auch in den nächsten zwei Stunden.`,
+    radarStaysUntil: (what, time) => `Jetzt ${what[0].toLowerCase() + what.slice(1)}, voraussichtlich bis nach ${time} Uhr.`,
+    radarOld: time => `Das letzte Radarbild ist von ${time} Uhr. Im Moment gibt es kein neueres.`,
+    daysTitle: "Heiße Tage und Frosttage", daysText: (from, to) => `Gezählt über die gesamte Messreihe, ${from} bis ${to}`,
+    hotTitle: "Heiße Tage pro Jahr", hotDays: "30° oder mehr", summerDays: "25° oder mehr", hotNever: "Hier waren es noch nie 30°.",
+    frostTitle: "Frosttage pro Jahr", frostDays: "Zeitweise unter 0°", iceDays: "Ganztägig unter 0°", frostNever: "Hier waren es noch nie unter 0°.",
+    countDays: n => n === "1" ? "1 Tag" : `${n} Tage`, usualDays: days => `Üblich: ${days}`,
     monthsTitle: "So ist das Wetter in den einzelnen Monaten",
     monthsText: (from, to) => `Durchschnittswerte und Rekorde aus der gesamten Messreihe, ${from} bis ${to}`,
     monthsBefore: (year, name) => `, vor ${year} von der Station ${name}`,
     monthsHead: ["Monat", "Ø Tiefstwert", "Ø Höchstwert", "Tiefster Wert", "Höchster Wert", "Ø Regen"],
-    footerData: "Daten:", footerLive: "aktuelle Messwerte, Warnungen und Vorhersage über", footerPlaces: "Ortsnamen von",
+    footerData: "Daten:", footerLive: "aktuelle Messwerte, Warnungen, Vorhersage und Radar über", footerPlaces: "Ortsnamen von",
     footerNote: "Die neuesten Tage hat der DWD noch nicht abschließend geprüft, sie können sich noch ändern.",
   },
 };
@@ -777,6 +900,7 @@ function switchLanguage() {
   showWarnings();
   showLive();
   if (forecastData) showForecast(); else loadForecast();
+  showRadar();
   showHistory();
 }
 
@@ -791,6 +915,7 @@ function switchTheme() {
   try { theme ? localStorage.setItem("theme", theme) : localStorage.removeItem("theme"); } catch {}
   applyTheme();
   labelTheme();
+  paintRadar();
 }
 
 function el(tag, props = {}, ...children) {
@@ -852,7 +977,7 @@ async function getJSON(url) {
 }
 
 /* ---- station picker ---- */
-const asked = { live: 0, warnings: 0, forecast: 0 };  // when each was last asked for
+const asked = { live: 0, warnings: 0, forecast: 0, radar: 0 };  // when each was last asked for
 let stations = [], chosen = null, period = "all", liveData = null, forecastData = null, historyData = null;
 let other = null, picking = false;  // the second station of a comparison, and whether it is being chosen
 let warningData = null, warningsFrom = 0, warningsFailed = false;  // the last answer, when it came, and whether asking failed since
@@ -1077,6 +1202,7 @@ function choose(id, second = null) {
   other = second !== id && stations.some(s => s.id === second) ? second : null;
   picking = false;
   liveData = forecastData = historyData = warningData = rainYear = null;
+  forgetRadar();
   warningsFailed = false;
   try { localStorage.setItem("station", id); } catch {}
   const address = "#" + id + (other ? "+" + other : "");
@@ -1099,10 +1225,11 @@ function choose(id, second = null) {
   showFavourites();
   if (other) return compareStations();
   showHeading();
-  for (const part of ["now", "scale", "day", "forecast", "day-chart", "history", "months-section"]) $(part).hidden = true;
+  for (const part of ["now", "scale", "day", "forecast", "day-chart", "history", "days-section", "months-section"]) $(part).hidden = true;
   notice("live-notice", T.loadingLive);
   notice("forecast-notice", T.loadingForecast);
   notice("history-notice", T.loadingHistory);
+  loadRadar();
   showWarnings();
   loadWarnings();
   loadLive();
@@ -1149,6 +1276,170 @@ function showSun() {
     el("span", { textContent: T.daylight(Math.floor(minutes / 60), minutes % 60) }));
 }
 function notice(id, text) { $(id).textContent = text || ""; $(id).hidden = !text; }
+
+/* ---- rain radar ---- */
+let radars = {}, radarArea = "station", radarTime = null, radarTimer = null, mapLines = null;  // no time: the picture of now
+
+function forgetRadar() {
+  playRadar(false);
+  radars = {};
+  radarArea = "station";
+  radarTime = null;
+  $("radar").hidden = $("day-radar").hidden = true;
+  notice("radar-notice", T.loadingRadar);
+}
+
+async function loadRadar() {
+  const id = chosen, areas = radarArea === "station" ? ["station"] : ["station", radarArea];
+  asked.radar = Date.now();
+  try {
+    const [lines, ...answers] = await Promise.all([mapLines || getJSON("/map.json"),
+      ...areas.map(area => getJSON(`/api/radar?id=${id}&area=${area}`))]);
+    if (id !== chosen || other) return;
+    mapLines = lines;
+    areas.forEach((area, i) => { radars[area] = answers[i]; });
+    showRadar();
+  } catch (error) {
+    if (id === chosen && !radars[radarArea]) notice("radar-notice", error.message);
+  }
+}
+
+/* The picture closest to this moment. */
+function radarNow(frames) {
+  const next = frames.findIndex(f => new Date(f.time) - Date.now() > 150000);
+  return next < 0 ? frames.length - 1 : Math.max(0, next - 1);
+}
+function radarIndex() {
+  const { frames } = radars[radarArea], at = radarTime == null ? -1 : frames.findIndex(f => f.time >= radarTime);
+  return at < 0 ? radarNow(frames) : at;
+}
+
+/* What the radar expects at the station in the next two hours, in one sentence. */
+function radarNews() {
+  const { frames } = radars.station, coming = frames.slice(radarNow(frames)), end = frames.at(-1).time;
+  const ahead = new Date(end) - Date.now(), twoHours = ahead > 100 * 60000;
+  if (ahead < 15 * 60000) return T.radarOld(clock(frames.filter(f => !f.ahead).at(-1).time));
+  const wet = f => f.here >= 0.1;
+  // A single picture does not count, neither as rain nor as a break.
+  const change = (is, from) => coming.findIndex((f, i) => i >= from && is(f) && (i + 1 === coming.length || is(coming[i + 1])));
+  const dry = f => !wet(f), start = wet(coming[0]) ? 0 : change(wet, 0);
+  if (start < 0) return twoHours ? T.radarDry : T.radarDryUntil(clock(end));
+  const stop = change(dry, start + 1), most = Math.max(...coming.slice(start, stop < 0 ? undefined : stop).map(f => f.here));
+  const air = liveData && liveData.current && liveData.current.temperature;
+  const what = (air > 4 ? T.rainKinds : T.wetKinds)[[2.5, 10, 50].filter(limit => most >= limit).length];
+  if (start > 0) return T.radarSoon(what, Math.max(5, Math.round((new Date(coming[start].time) - Date.now()) / 300000) * 5), clock(coming[start].time));
+  return stop > 0 ? T.radarStops(what, clock(coming[stop].time)) : twoHours ? T.radarStays(what) : T.radarStaysUntil(what, clock(end));
+}
+
+function showRadar() {
+  if (!radars.station || !mapLines) return;
+  const news = radarNews();
+  $("radar-text").textContent = $("day-radar").firstElementChild.textContent = news;
+  $("radar").hidden = $("day-radar").hidden = false;
+  for (const button of $("radar-areas").children) button.setAttribute("aria-pressed", String(button.dataset.area === radarArea));
+  notice("radar-notice", radars[radarArea] ? "" : T.loadingRadar);
+  $("radar-key").replaceChildren(...T.strengths.map(([name, amount], i) => el("li", {},
+    el("div", {}, ...[[1, 2], [3, 4], [5], [6]][i].map(n => { const box = el("i"); box.style.background = `var(--r${n})`; return box; })),
+    el("div", { textContent: name }), el("div", { className: "quiet", textContent: amount }))));
+  if (!radarTimer) playRadar(false);  // names the button
+  drawRadarMap();
+  paintRadar();
+}
+
+/* Borders, towns and the station. Everything is measured in km on DWD's grid. */
+function drawRadarMap() {
+  const data = radars[radarArea], box = $("radar-map"), svg = $("radar-lines");
+  if (!data || !mapLines || !box.clientWidth) return;
+  const wide = data.width * data.step, high = data.height * data.step;
+  box.style.aspectRatio = `${wide} / ${high}`;
+  const west = data.left - data.step / 2, north = data.top - data.step / 2, km = wide / box.clientWidth;  // km per pixel
+  svg.setAttribute("viewBox", `${west} ${north} ${wide} ${high}`);
+  svg.setAttribute("aria-label", radarArea === "germany" ? T.radarLabelGermany : T.radarLabel(stations.find(s => s.id === chosen).name));
+  svg.replaceChildren();
+  for (const layer of ["states", "coast", "borders"])
+    shape("path", { class: layer, d: mapLines[layer].map(line => "M" + line.join(" ")).join("") }, svg);
+
+  const taken = [], size = innerWidth < 480 ? 11 : 12;
+  const label = (name, x, y, own) => {
+    const length = name.length * size * (own ? 0.6 : 0.55) * km, tall = size * 1.25 * km, gap = (own ? 9 : 6) * km;
+    const spot = [x + gap, x - gap - length].map(left => ({ left: left - 2 * km, right: left + length + 2 * km, top: y - tall / 2, bottom: y + tall / 2 }))
+      .find(s => s.left > west && s.right < west + wide && s.top > north && s.bottom < north + high
+        && !taken.some(t => t.left < s.right && t.right > s.left && t.top < s.bottom && t.bottom > s.top));
+    const dot = (own ? 6 : 3) * km;
+    if (!own && (!spot || taken.some(t => t.left < x + dot && t.right > x - dot && t.top < y + dot && t.bottom > y - dot))) return;
+    taken.push({ left: x - dot, right: x + dot, top: y - dot, bottom: y + dot });
+    shape("circle", { class: own ? "place" : "town", cx: x, cy: y, r: (own ? 5 : 2) * km, "stroke-width": own ? 2 * km : 0 }, svg);
+    if (!spot) return;
+    taken.push(spot);
+    shape("text", { class: own ? "own" : "", x: spot.left + 2 * km, y: y + size * 0.35 * km, "font-size": size * km, "stroke-width": 3 * km }, svg).textContent = name;
+  };
+  label(stations.find(s => s.id === chosen).name, radars.station.x, radars.station.y, true);
+  for (const [english, german, x, y] of mapLines.towns)
+    if (x > west && x < west + wide && y > north && y < north + high) label(language === "de" ? german : english, x, y, false);
+}
+
+/* The rain of one picture, and where it is in time. */
+function paintRadar() {
+  const data = radars[radarArea];
+  if (!data) return;
+  const at = radarIndex(), frame = data.frames[at], now = radarNow(data.frames), canvas = $("radar-rain");
+  if (canvas.width !== data.width) canvas.width = data.width;
+  if (canvas.height !== data.height) canvas.height = data.height;
+  const style = getComputedStyle(document.documentElement), context = canvas.getContext("2d");
+  const colors = [1, 2, 3, 4, 5, 6].map(n => parseInt(style.getPropertyValue("--r" + n).trim().slice(1), 16));
+  const image = context.createImageData(data.width, data.height), pixels = image.data;
+  for (let i = 0, p = 0; i < frame.cells.length; i++, p += 4) {
+    const strength = frame.cells.charCodeAt(i) - 48;
+    if (!strength) continue;
+    const color = colors[strength - 1];
+    pixels[p] = color >> 16; pixels[p + 1] = color >> 8 & 255; pixels[p + 2] = color & 255; pixels[p + 3] = 225;
+  }
+  context.putImageData(image, 0, 0);
+
+  const minutes = Math.round((new Date(frame.time) - Date.now()) / 300000) * 5;
+  const when = at === now || !minutes ? T.radarNow : minutes < 0 ? T.minutesAgo(-minutes) : T.inMinutes(minutes);
+  const slider = $("radar-slider"), last = data.frames.length - 1;
+  slider.max = last;
+  slider.value = at;
+  slider.setAttribute("aria-valuetext", `${clock(frame.time)}, ${when}`);
+  $("radar-now").style.left = `calc(8px + (100% - 16px) * ${now / last})`;
+  $("radar-time").firstElementChild.textContent = clock(frame.time);
+  $("radar-time").lastElementChild.textContent = when;
+}
+
+function playRadar(on) {
+  clearInterval(radarTimer);
+  radarTimer = null;
+  const button = $("radar-play");
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${on ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z"}"/></svg>`;
+  button.setAttribute("aria-label", on ? T.radarPause : T.radarPlay);
+  button.title = on ? T.radarPause : T.radarPlay;
+  if (!on) return;
+  let wait = 0;  // stays on the last picture for a moment before it starts again
+  radarTimer = setInterval(() => {
+    const { frames } = radars[radarArea] || radars.station, at = radarIndex();
+    if (at < frames.length - 1) radarTime = frames[at + 1].time;
+    else if (++wait > 4) { wait = 0; radarTime = frames[0].time; }
+    else return;
+    paintRadar();
+  }, 250);
+}
+
+$("radar-play").addEventListener("click", () => playRadar(!radarTimer));
+$("radar-slider").addEventListener("input", e => {
+  playRadar(false);
+  const { frames } = radars[radarArea], at = +e.target.value;
+  radarTime = at === radarNow(frames) ? null : frames[at].time;
+  paintRadar();
+});
+$("radar-areas").addEventListener("click", e => {
+  const { area } = e.target.dataset;
+  if (!area || area === radarArea) return;
+  radarArea = area;
+  if (radars[area]) showRadar();
+  else { playRadar(false); loadRadar(); showRadar(); }
+});
+$("day-radar").lastElementChild.addEventListener("click", () => $("radar-section").scrollIntoView({ behavior: "smooth" }));
 
 /* ---- official warnings ---- */
 const TURN = '<svg class="turn" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
@@ -1272,6 +1563,7 @@ async function loadLive() {
     liveData = data;
     // Nothing new: leave the chart alone, someone may be pointing at it.
     if (!same || !data.current || hoursOld(data.current) > 3) showLive();
+    if (!radarTimer) showRadar();  // the temperature decides whether it can be snow
   } catch (error) {
     if (id !== chosen) return;
     if (!liveData) notice("live-notice", error.message);
@@ -1655,8 +1947,7 @@ function showHistory() {
     if (r[days] < r.expected) return T.missing(r.expected - r[days], r.expected);
     return r.t === h.series.at(-1).t ? T.upTo(longDate(h.to)) : "";
   };
-  const change = usedEarlier() ? h.series.findIndex(r => !measuredElsewhere(r.t)) : -1;
-  const split = change > 0 ? { at: change, before: usedEarlier(), after: h.station.name } : null;
+  const split = splitAt(h.series);
   chart("temperature-chart", {
     split, rows: h.series, unit: "°", label: r => stepLabel(r.t), tick, note: gaps("days"),
     series: [{ key: "high", name: T.highest, color: "var(--warm)", mark: "max" }, { key: "low", name: T.lowest, color: "var(--cold)", mark: "min" }],
@@ -1671,7 +1962,7 @@ function showHistory() {
     // The last year is not over yet, so its rain cannot be compared with a whole year.
     if (usual && r.rain != null && r.t === h.last.slice(0, 4) && h.last.slice(5) !== "12-31") {
       if (r.rain_days === r.expected) notes.shift();  // it would only say the day
-      notes.unshift(T.usualByThen(longDate(h.last), number(usualUntil(usual, h.last), 0)));
+      notes.unshift(T.usualByThen(longDate(h.last), number(usualUntil(usual, h.last), 0) + " mm"));
     }
     return notes;
   };
@@ -1683,6 +1974,7 @@ function showHistory() {
     ...(step !== "day" && { isChosen: r => +r.t.slice(0, 4) === rainYear, choose: r => showRainMonths(+r.t.slice(0, 4)) }),
   });
   showRainMonths(single ? +period : rainYear);
+  showSpecialDays();
   showMonths();
 }
 
@@ -1746,10 +2038,56 @@ function table(head, rows) {
       i ? el("td", { textContent: text }) : el("th", { scope: "row", textContent: text }))))));
 }
 
+/* Where the station takes over from the one that was used before. */
+function splitAt(rows) {
+  const at = usedEarlier() ? rows.findIndex(r => !measuredElsewhere(r.t)) : -1;
+  return at > 0 ? { at, before: usedEarlier(), after: historyData.station.name } : null;
+}
+
+const wholeRecord = text => text(historyData.first.slice(0, 4), historyData.last.slice(0, 4))
+  + (usedEarlier() ? T.monthsBefore(historyData.own_first.slice(0, 4), usedEarlier()) : "") + ".";
+
+/* The hot and the frosty days of every year, always for the whole record. */
+function showSpecialDays() {
+  const h = historyData, { years, usual } = h.special_days;
+  const count = v => T.countDays(number(v, v < 10 && Math.round(v * 10) % 10 ? 1 : 0));
+  $("days-section").hidden = false;  // first, because nothing can be drawn while it is hidden
+  $("days-text").textContent = wholeRecord(T.daysText);
+  const tick = r => +r.t % (years.length > 100 ? 20 : 10) === 0 || years.length < 12 ? r.t : null;
+  const show = (kind, more, measured, color, never) => {
+    const box = $(kind + "-chart");
+    box.hidden = !years.some(y => y[kind] != null);
+    if (box.hidden) { delete charts[kind + "-chart"]; return; }
+    box.querySelector("p").hidden = !never;
+    for (const part of box.querySelectorAll(".legend, .plot, details")) part.hidden = never;
+    if (never) { delete charts[kind + "-chart"]; return; }
+    // With less than five years nobody knows what is usual.
+    const known = years.filter(y => y[kind] != null).length >= 5 && !usual[kind].includes(null);
+    const year = known ? usualUntil(usual[kind], "2001-12-31") : null;
+    const line = box.querySelector(".legend").lastElementChild;
+    line.hidden = !known;
+    line.lastElementChild.textContent = T.usualDays(count(year));
+    chart(kind + "-chart", {
+      rows: years.map(y => ({ ...y, t: String(y.year), usual: year })), split: splitAt(years.map(y => ({ t: String(y.year) }))),
+      bars: true, zeros: true, wholeNumbers: true, format: count, label: r => r.t, tick, across: year,
+      note: r => {
+        const missing = r.expected - r[measured], running = r.t === h.last.slice(0, 4) && h.last.slice(5) !== "12-31";
+        return [measuredElsewhere(r.t) && T.measuredAt(usedEarlier()), missing > 0 && T.missing(missing, r.expected),
+          running && (known && r[kind] != null ? T.usualByThen(longDate(h.last), count(usualUntil(usual[kind], h.last))) : T.upTo(longDate(h.last)))];
+      },
+      series: [{ key: kind, name: T[kind + "Days"], color, mark: "max" }],
+      also: [...(known ? [{ key: "usual", name: T.usually, color: "var(--ink)" }] : []), { key: more, name: T[more + "Days"] }],
+    });
+  };
+  // Asks the records, because a year with too many missing days has no number.
+  show("hot", "summer", "highs", "var(--warm)", !h.months.some(m => m.highest && m.highest.value >= 30));
+  show("frost", "ice", "lows", "var(--cold)", !h.months.some(m => m.lowest && m.lowest.value < 0));
+  $("days-section").hidden = $("hot-chart").hidden && $("frost-chart").hidden;
+}
+
 function showMonths() {
   const h = historyData;
-  $("months-text").textContent = T.monthsText(h.first.slice(0, 4), h.last.slice(0, 4))
-    + (usedEarlier() ? T.monthsBefore(h.own_first.slice(0, 4), usedEarlier()) : "") + ".";
+  $("months-text").textContent = wholeRecord(T.monthsText);
   const extreme = r => r ? `${degrees(r.value)} (${r.date.slice(0, 4)})` : "–";
   $("months").replaceChildren(table(T.monthsHead,
     h.months.map(m => [MONTHS[m.month - 1], degrees(m.low), degrees(m.high), extreme(m.lowest), extreme(m.highest),
@@ -1940,19 +2278,20 @@ const charts = {};
 function chart(id, spec) {
   charts[id] = spec;
   const box = $(id), details = box.querySelector("details");
+  if (!spec.format) spec.format = v => number(v) + spec.unit;
   const fill = () => {
     if (!details.open) return;
     const columns = [...spec.series, ...(spec.also || [])];
     details.querySelector(".scroll").replaceChildren(table(["", ...columns.map(c => c.name)],
-      spec.rows.map(r => [spec.label(r), ...columns.map(c => r[c.key] == null ? "–" : c.text ? c.text(r) : number(r[c.key]) + spec.unit)])));
+      spec.rows.map(r => [spec.label(r), ...columns.map(c => r[c.key] == null ? "–" : c.text ? c.text(r) : spec.format(r[c.key]))])));
   };
   details.ontoggle = fill;
   fill();
   draw(id);
 }
 
-function niceTicks(low, high) {
-  const raw = (high - low) / 4 || 1, power = 10 ** Math.floor(Math.log10(raw));
+function niceTicks(low, high, least = 0) {
+  const raw = Math.max(least, (high - low) / 4) || 1, power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map(f => f * power).find(s => s >= raw);
   const ticks = [];
   for (let v = Math.floor(low / step) * step; v < high + step; v += step) ticks.push(+v.toFixed(6));
@@ -1967,7 +2306,8 @@ function draw(id) {
   const room = spec.bars ? 0 : 14;  // keeps the label of the lowest value clear of the axis
   const values = rows.flatMap(r => [...series.map(s => r[s.key]), spec.level && r[spec.level]]).concat(spec.across).filter(v => v != null);
   if (!values.length) { plot.replaceChildren(); return; }
-  const ticks = niceTicks(spec.bars ? 0 : Math.min(...values), Math.max(...values));
+  if (spec.wholeNumbers) values.push(1);  // so that there is a scale even if all are zero
+  const ticks = niceTicks(spec.bars ? 0 : Math.min(...values), Math.max(...values), spec.wholeNumbers ? 1 : 0);
   const y = v => top + (ticks.at(-1) - v) / (ticks.at(-1) - ticks[0]) * (height - top - bottom - room);
   const band = (width - left - right) / rows.length;
   const x = i => left + (i + 0.5) * band;
@@ -2008,7 +2348,8 @@ function draw(id) {
     if (spec.bars) {
       const w = Math.min(24, Math.max(1, band - Math.min(2, band * 0.3)));
       rows.forEach((r, i) => {
-        const h = r[s.key] == null ? 0 : y(0) - y(r[s.key]);
+        // Where a zero is possible it gets a sliver, so that it does not look like a gap.
+        const h = r[s.key] == null ? 0 : Math.max(spec.zeros ? 1.5 : 0, y(0) - y(r[s.key]));
         if (h <= 0) return;
         const c = Math.min(4, w / 2, h), x0 = x(i) - w / 2;
         bars[i] = shape("path", { fill: s.color,
@@ -2056,7 +2397,7 @@ function draw(id) {
     if (!have.length) continue;
     const pick = better => have.reduce((a, b) => better(rows[b][s.key], rows[a][s.key]) ? b : a);
     const label = (i, below) => {
-      const v = rows[i][s.key], text = number(v) + spec.unit;
+      const v = rows[i][s.key], text = spec.format(v);
       if (!spec.bars) shape("circle", { cx: x(i), cy: y(v), r: 4, fill: paint(s, v), stroke: "var(--page)", "stroke-width": 2 }, svg);
       const half = text.length * 3.8, level = spec.across || (spec.level && rows[i][spec.level]), highest = Math.min(y(v), level ? y(level) : Infinity);
       shape("text", { class: "mark", x: Math.max(left + half, Math.min(x(i), width - half)), y: below ? y(v) + 18 : highest - 9, "text-anchor": "middle" }, svg).textContent = text;
@@ -2089,11 +2430,12 @@ function draw(id) {
     for (const s of [...series, ...(spec.also || [])]) {
       const line = el("div");
       const key = el("i"); key.style.background = (r[s.key] != null && paint(s, r[s.key])) || "transparent";
-      line.append(key, el("b", { textContent: r[s.key] == null ? T.noValue : s.text ? s.text(r) : number(r[s.key]) + spec.unit }), " " + s.name);
+      line.append(key, el("b", { textContent: r[s.key] == null ? T.noValue : s.text ? s.text(r) : spec.format(r[s.key]) }), " " + s.name);
       lines.push(line);
     }
     for (const note of [spec.note && spec.note(r)].flat().filter(Boolean)) lines.push(el("div", { className: "quiet", textContent: note }));
     tip.replaceChildren(...lines);
+    tip.style.left = 0;  // measured at the edge, where nothing squeezes it
     const beside = x(i) + 14 + tip.offsetWidth > width ? x(i) - 14 - tip.offsetWidth : x(i) + 14;
     tip.style.left = Math.max(0, beside) + "px";
     tip.style.top = top + "px";
@@ -2151,7 +2493,7 @@ addEventListener("resize", () => {
   if (innerWidth === lastWidth) return;
   lastWidth = innerWidth;
   clearTimeout(resizing);
-  resizing = setTimeout(() => Object.keys(charts).forEach(draw), 120);
+  resizing = setTimeout(() => { Object.keys(charts).forEach(draw); drawRadarMap(); }, 120);
 });
 // DWD sends new readings about every half hour, but not always at the same minute.
 // A page in the background asks for nothing and catches up when it is opened again.
@@ -2168,6 +2510,7 @@ function refresh() {
   if (due(asked.live, 2)) loadLive();
   if (due(asked.warnings, 5)) loadWarnings(); else showWarnings();  // some may have begun or ended in the meantime
   if (due(asked.forecast, 10)) loadForecast();
+  if (due(asked.radar, 5)) loadRadar(); else if (radars.station && !radarTimer) showRadar();  // "now" moves on
 }
 setInterval(refresh, 15000);
 document.addEventListener("visibilitychange", refresh);

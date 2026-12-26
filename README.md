@@ -7,8 +7,10 @@ A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choos
 - rain and snow today: the total so far, what is still expected, and the day before
 - DWD's official weather warnings for the municipality, with a note if they are only for places higher or lower than the station
 - DWD's forecast for the next days, and each day hour by hour
+- the rain radar around the station or for all of Germany, from an hour ago to two hours ahead, and in one sentence when rain will start or stop
 - the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
 - the rain of every year and every month next to the usual amount: click a year in the graph to see its months
+- how many hot days (30° or more) and frosty days (below 0°) every year had, next to the usual number
 - what each month is usually like
 - when the sun rises and sets there
 
@@ -41,7 +43,8 @@ The page asks for new warnings every five minutes while it is open, and says so 
 ## Where the data comes from
 
 - [Deutscher Wetterdienst](https://www.dwd.de): measurements, warnings, forecasts and daily records, from its [open data server](https://opendata.dwd.de)
-- [Bright Sky](https://brightsky.dev): live readings, warnings and forecasts of DWD in a convenient form
+- [Bright Sky](https://brightsky.dev): live readings, warnings, forecasts and the rain radar of DWD in a convenient form
 - [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)): towns and postal codes
+- [Natural Earth](https://www.naturalearthdata.com) (public domain): borders and towns on the radar map, prepared with [make_map.py](make_map.py)
 
 Your server downloads the data and keeps a copy. What you type into the search is not sent to any of these services.
