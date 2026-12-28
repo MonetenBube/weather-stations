@@ -243,7 +243,8 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 .pair .big { font-size: clamp(28px, 5vw, 44px); line-height: 1.1; letter-spacing: -.02em; }
 .pair .sky { display: flex; align-items: center; gap: 8px; }
 .pair .wet { color: var(--rain-text); font-weight: 600; }
-.pair .station { display: flex; align-items: center; gap: 4px; }
+.pair .station { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.pair .station > span { min-width: 0; }
 .pair .plain { margin-top: 6px; padding: 4px 10px; font-size: 13px; font-weight: 400; }
 .pair .day-cell { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 12px; }
 .day-cell .sky span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -357,10 +358,13 @@ a { color: inherit; }
 @media (max-width: 480px) {
   #warning-hint .small { display: none; }
   .pair th, .pair td { padding-right: 8px; }
+  .pair thead .station { font-size: 13px; }
+  .pair tr > :last-child { padding-right: 0; }
   .pair tr > :first-child { width: 27%; }
   .pair .day-cell { gap: 0 6px; }
 }
 @media (max-width: 350px) {
+  .pair thead .station { font-size: 12px; }
   .forecast .range { grid-template-columns: 1fr 1fr; }
   .range div { display: none; }
 }
@@ -1719,6 +1723,7 @@ const SKY = {
   partly: '<path class="sun-part disc" d="M11.2 9.3a4 4 0 1 1 7.4 2.8M15 1.8v1.5M21.3 8.3h1.5M20 3.3l-1.1 1.1M10 3.3l1.1 1.1"/><path class="cloud-part" d="M6.8 20.5h8.7a3.2 3.2 0 0 0 .3-6.4A5 5 0 0 0 6.2 13.7a3.45 3.45 0 0 0 .6 6.8Z"/>',
   cloudy: '<g transform="translate(0 2.5)">' + CLOUD + "</g>",
   fog: CLOUD + '<path d="M5 18h14M7.5 21.2h9"/>',
+  wind: '<path d="M3 8.8h10.6a2.7 2.7 0 1 0-2.6-3.4M3 12.6h15.4a2.7 2.7 0 1 1-2.6 3.4M3 16.4h7.6a2.4 2.4 0 1 1-2.3 3"/>',
   rain: CLOUD + drops(9, 13, 17),
   sleet: CLOUD + drops(9.5, 16.5) + flakes([12.6, 18.3], [12.6, 21.3]),
   snow: CLOUD + flakes([8.5, 18], [12.3, 18], [16.1, 18], [10.4, 21.3], [14.2, 21.3]),
