@@ -229,6 +229,15 @@ details[open] > summary > .turn, [aria-expanded="true"] .turn { transform: rotat
 .records dd { margin: 0; }
 .records .value { font-size: 26px; line-height: 1.25; font-weight: 600; }
 .records .rain { color: var(--rain-text); }
+#records { margin-top: 10px; }
+.gap { margin-left: 6px; }
+.gap svg { width: 14px; height: 14px; vertical-align: 2px; fill: var(--sun); stroke: var(--sun); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.gap .mark { fill: none; stroke: var(--page); stroke-width: 2.6; }
+#gap-text { margin-top: 4px; }
+#gap-text .gap { margin: 0 6px 0 0; }
+#gap-text svg { vertical-align: -2px; }
+#totals-title { margin-top: 28px; }
+#totals { margin-top: 10px; }
 #records-block { transition: opacity .15s; }
 #records-block.busy { opacity: .45; }
 
@@ -499,11 +508,19 @@ a { color: inherit; }
             <button type="button" data-period="12m" data-t="last12"></button>
             <button type="button" data-period="10y" data-t="last10"></button>
             <button type="button" data-period="all" data-t="whole"></button>
-            <select id="year" data-t-label="singleYear"></select>
+            <div class="stepper">
+              <button type="button" id="period-before" data-t-label="yearBefore"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+              <select id="year" data-t-label="singleYear"></select>
+              <button type="button" id="period-after" data-t-label="yearAfter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            </div>
           </div>
           <div id="records-block">
-            <p class="small quiet" id="span" style="margin-bottom:10px"></p>
+            <p class="small quiet" id="span"></p>
+            <p class="small quiet" id="gap-text"></p>
             <dl class="records" id="records"></dl>
+            <h3 id="totals-title"></h3>
+            <p class="small quiet" id="totals-text"></p>
+            <dl class="records" id="totals"></dl>
             <div class="chart" id="temperature-chart">
               <div class="chart-head"><h3 id="temperature-title"></h3>
                 <div class="legend"><span><i style="background:var(--warm)"></i><span data-t="highest"></span></span><span><i style="background:var(--cold)"></i><span data-t="lowest"></span></span></div></div>
@@ -707,6 +724,15 @@ const TEXT = {
     high: "Highest temperature", low: "Lowest temperature", mostRain: "Most rain in a day", gust: "Strongest gust",
     snow: "Deepest snow", mostSun: "Most sunshine in a day", noRain: "No rain", noSnow: "No snow", noSun: "No sunshine",
     inPeriod: "in this period", notMeasured: "Not measured in this period", hours: "hours",
+    lastMeasured: year => `Last measured in ${year}`, firstMeasured: year => `First measured in ${year}`,
+    totalsOf: year => `Totals for ${year}`, totalsPeriod: "Totals for this period", averageYear: "An average year", averageYearIn: "An average year in this period",
+    totalRain: "Rain and melted snow", totalSun: "Hours of sunshine", summerTotal: "Summer days", hotTotal: "Hot days", frostTotal: "Frost days", iceTotal: "Ice days",
+    usualIs: v => `Usual: ${v}`, usualMeans: "“Usual” is the average of the whole record.", usualSameDays: "“Usual” is the average of the whole record for the same days of the year.", noTotal: missing => `No total, ${missing}`,
+    gap: "Some days are missing",
+    gapText: "Some days are missing here, so the true value may be different.", gapTextLong: "More than 5% of the days are missing here, so the true value may be different.",
+    satellite: "From satellite data", satelliteSince: year => `From satellite data, since ${year}`, satelliteDays: (n, all) => `${n} of ${all} days from satellite data`,
+    satelliteText: "Where a station does not measure sunshine itself, DWD has been working it out for that place from satellite images and ground measurements since April 2024.",
+    until: year => `Measured until ${year}`, sinceUntil: (from, to) => `Measured from ${from} to ${to}`,
     otherDays: n => `, and ${n} other ${n === 1 ? "day" : "days"}`,
     at: name => `At ${name}`, since: year => `Measured since ${year}`,
     temperatureTitle: { day: "Highest and lowest temperature of each day, °C", month: "Highest and lowest temperature of each month, °C", year: "Highest and lowest temperature of each year, °C" },
@@ -717,7 +743,7 @@ const TEXT = {
       share ? `${Math.abs(share)}% ${share > 0 ? "more" : "less"} than usual` : "about the usual amount"}${until ? " by that day" : ""}`}.`,
     rainYearGaps: year => `Too many days are missing in ${year} for a total of the year.`,
     highest: "Highest", lowest: "Lowest", average: "Average", dayAverage: "Day’s average", rain: "Rain",
-    measuredAt: name => `Measured at ${name}`, missing: (n, all) => `${n} of ${all} days missing`, upTo: date => `Up to ${date}`,
+    measuredAt: name => `Measured at ${name}`, missing: (n, all) => `${number(n, 0)} of ${all} days missing`, upTo: date => `Up to ${date}`,
     noValue: "No value", arrowKeys: "Use the arrow keys to read single values.",
     radarTitle: "Rain radar", loadingRadar: "Loading the radar …", toRadar: "Show the radar",
     radarAround: "150 km around", radarGermany: "Germany", radarSlider: "Time of the radar picture", radarPlay: "Play", radarPause: "Pause",
@@ -836,6 +862,15 @@ const TEXT = {
     high: "Höchste Temperatur", low: "Tiefste Temperatur", mostRain: "Meister Regen an einem Tag", gust: "Stärkste Böe",
     snow: "Höchste Schneedecke", mostSun: "Meiste Sonne an einem Tag", noRain: "Kein Regen", noSnow: "Kein Schnee", noSun: "Keine Sonne",
     inPeriod: "in diesem Zeitraum", notMeasured: "In diesem Zeitraum nicht gemessen", hours: "Stunden",
+    lastMeasured: year => `Zuletzt ${year} gemessen`, firstMeasured: year => `Erst seit ${year} gemessen`,
+    totalsOf: year => `Summen für ${year}`, totalsPeriod: "Summen für diesen Zeitraum", averageYear: "Ein durchschnittliches Jahr", averageYearIn: "Ein durchschnittliches Jahr in diesem Zeitraum",
+    totalRain: "Niederschlag", totalSun: "Sonnenstunden", summerTotal: "Sommertage", hotTotal: "Heiße Tage", frostTotal: "Frosttage", iceTotal: "Eistage",
+    usualIs: v => `Üblich: ${v}`, usualMeans: "„Üblich“ ist der Durchschnitt der gesamten Messreihe.", usualSameDays: "„Üblich“ ist der Durchschnitt der gesamten Messreihe für dieselben Tage des Jahres.", noTotal: missing => `Keine Summe, ${missing}`,
+    gap: "Einige Tage fehlen",
+    gapText: "Hier fehlen einige Tage, der echte Wert kann deshalb abweichen.", gapTextLong: "Hier fehlen mehr als 5 % der Tage, der echte Wert kann deshalb abweichen.",
+    satellite: "Aus Satellitendaten", satelliteSince: year => `Aus Satellitendaten, seit ${year}`, satelliteDays: (n, all) => `${n} von ${all} Tagen aus Satellitendaten`,
+    satelliteText: "Wo eine Station den Sonnenschein nicht selbst misst, berechnet ihn der DWD seit April 2024 für diesen Ort aus Satellitenbildern und Bodenmessungen.",
+    until: year => `Gemessen bis ${year}`, sinceUntil: (from, to) => `Gemessen von ${from} bis ${to}`,
     otherDays: n => n === 1 ? " und an einem weiteren Tag" : ` und an ${n} weiteren Tagen`,
     at: name => `Station ${name}`, since: year => `Gemessen seit ${year}`,
     temperatureTitle: { day: "Höchste und tiefste Temperatur pro Tag in °C", month: "Höchste und tiefste Temperatur pro Monat in °C", year: "Höchste und tiefste Temperatur pro Jahr in °C" },
@@ -846,7 +881,7 @@ const TEXT = {
       share ? `${Math.abs(share)} % ${share > 0 ? "mehr" : "weniger"} als ${until ? "bis dahin " : ""}üblich` : `etwa so viel wie ${until ? "bis dahin " : ""}üblich`}`}.`,
     rainYearGaps: year => `Im Jahr ${year} fehlen zu viele Tage für eine Jahressumme.`,
     highest: "Höchstwert", lowest: "Tiefstwert", average: "Mittelwert", dayAverage: "Tagesmittel", rain: "Regen",
-    measuredAt: name => `Gemessen an der Station ${name}`, missing: (n, all) => `${n} von ${all} Tagen ${n === 1 ? "fehlt" : "fehlen"}`, upTo: date => `Bis ${date}`,
+    measuredAt: name => `Gemessen an der Station ${name}`, missing: (n, all) => `${number(n, 0)} von ${all} Tagen ${n === 1 ? "fehlt" : "fehlen"}`, upTo: date => `Bis ${date}`,
     noValue: "Kein Wert", arrowKeys: "Mit den Pfeiltasten lassen sich einzelne Werte ablesen.",
     radarTitle: "Regenradar", loadingRadar: "Das Radar wird geladen …", toRadar: "Radar anzeigen",
     radarAround: "150 km Umkreis", radarGermany: "Deutschland", radarSlider: "Uhrzeit des Radarbilds", radarPlay: "Abspielen", radarPause: "Anhalten",
@@ -1900,14 +1935,11 @@ function showHistory() {
   notice("history-notice", "");
   $("history").hidden = $("months-section").hidden = false;
 
-  const single = /^\d{4}$/.test(period);
-  for (const button of $("periods").querySelectorAll("button"))
-    button.setAttribute("aria-pressed", String(button.dataset.period === period));
+  const single = isYear(period);
   const years = [el("option", { value: "", textContent: T.oneYear })];
   for (let y = +h.last.slice(0, 4); y >= +h.first.slice(0, 4); y--) years.push(el("option", { value: y, textContent: y }));
   $("year").replaceChildren(...years);
-  $("year").value = single ? period : "";
-  $("year").classList.toggle("on", single);
+  showPeriod();
   $("span").textContent = T.span(longDate(h.from), longDate(h.to))
     + (measuredElsewhere(h.from) ? T.spanBefore(longDate(h.own_first), usedEarlier()) : "");
 
@@ -1917,16 +1949,19 @@ function showHistory() {
     const box = el("div", {}, el("dt", { textContent: label }));
     if (!r || (none && !r.value)) {
       box.append(el("dd", { className: "value quiet", textContent: r ? none : "–" }),
-        el("dd", { className: "small quiet", textContent: r ? T.inPeriod : T.notMeasured }));
+        el("dd", { className: "small quiet", textContent: r ? T.inPeriod : notMeasured(key) }));
       return box;
     }
     let when = longDate(r.date);
     if (r.times > 1) when += T.otherDays(r.times - 1);
     const value = el("dd", { className: key === "rain" ? "value rain" : "value", textContent: format(r.value) });
+    if (h.missing[key]) value.append(gapSign());
     if (key === "high" || key === "low") value.style.color = heat(r.value);
     box.append(value, el("dd", { className: "small", textContent: when }));
     if (measuredElsewhere(r.date)) box.append(el("dd", { className: "small quiet", textContent: T.at(usedEarlier()) }));
+    if (r.derived) box.append(el("dd", { className: "small quiet", textContent: T.satellite }));
     if (late(r)) box.append(el("dd", { className: "small quiet", textContent: T.since(r.since.slice(0, 4)) }));
+    if (h.missing[key]) box.append(el("dd", { className: "small quiet", textContent: missingText(key) }));
     return box;
   };
   $("records").replaceChildren(
@@ -1936,6 +1971,9 @@ function showHistory() {
     card(T.gust, "gust", v => number(v, 0) + " km/h"),
     card(T.snow, "snow", v => number(v, 0) + " cm", T.noSnow),
     card(T.mostSun, "sun", v => `${number(v)} ${T.hours}`, T.noSun));
+  showTotals();
+  const gapped = $("history").querySelector(".records .gap");
+  $("gap-text").replaceChildren(...(gapped ? [gapSign(), h.step === "day" ? T.gapText : T.gapTextLong] : []));
 
   const step = h.step;
   $("temperature-title").textContent = T.temperatureTitle[step];
@@ -1983,7 +2021,92 @@ function showHistory() {
   showMonths();
 }
 
-/* The usual rain of the twelve months; with less than five years nobody knows what is usual. */
+const isYear = name => /^\d{4}$/.test(name);
+
+/* Which period is chosen. The arrows go from year to year, and from the other periods to the newest year. */
+function showPeriod() {
+  const h = historyData, single = isYear(period);
+  for (const button of $("periods").querySelectorAll("[data-period]"))
+    button.setAttribute("aria-pressed", String(button.dataset.period === period));
+  $("year").value = single ? period : "";
+  $("year").classList.toggle("on", single);
+  $("period-before").disabled = single && +period <= +h.first.slice(0, 4);
+  $("period-after").disabled = !single || +period >= +h.last.slice(0, 4);
+}
+
+let stepping;
+function stepYear(by) {
+  const newest = historyData.last.slice(0, 4);
+  period = isYear(period) ? String(+period + by) : newest;
+  showPeriod();
+  // Someone who taps quickly only wants to see the year they arrive at.
+  clearTimeout(stepping);
+  stepping = setTimeout(loadHistory, $("records-block").classList.contains("busy") ? 250 : 0);
+  $("records-block").classList.add("busy");
+}
+
+/* Why there is no value: some stations have stopped measuring sunshine, and most began later with gusts. */
+function notMeasured(key) {
+  const h = historyData, range = h.measured[key];
+  if (range && range[1] < h.from) return T.lastMeasured(range[1].slice(0, 4));
+  if (range && range[0] > h.to) return T.firstMeasured(range[0].slice(0, 4));
+  return T.notMeasured;
+}
+
+/* A small triangle next to a value that lacks some days. How many is written below it. */
+function gapSign() {
+  const sign = el("span", { className: "gap", title: T.gap });
+  sign.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6 22 20.6H2Z"/><path class="mark" d="M12 10v4.8M12 17.6v.1"/></svg>';
+  return sign;
+}
+function missingText(key) {
+  const [missing, all] = historyData.missing[key];
+  return T.missing(missing, number(all, 0));
+}
+
+/* Rain, sunshine and special days: added up for a short period, and an average year for a long one. */
+function showTotals() {
+  const h = historyData, long = h.step !== "day", whole = period === "all", { expected } = h.totals;
+  const wholeYear = long || expected >= 365;
+  let compared = false;
+  $("totals-title").textContent = whole && long ? T.averageYear : long ? T.averageYearIn : isYear(period) ? T.totalsOf(period) : T.totalsPeriod;
+  const mm = v => number(v, v < 100 && !long ? 1 : 0) + "\u00a0mm", hours = v => number(v, 0);
+  const count = v => v > 0 && v < 0.05 ? "< " + number(0.1) : number(v, v < 10 && Math.round(v * 10) % 10 ? 1 : 0);
+  const card = (kind, key, label, format, usual, meaning) => {
+    const { sum, year, days, since, until, derived } = h.totals[kind], value = long ? year : sum;
+    const lines = [], small = (text, quiet) => lines.push(el("dd", { className: quiet ? "small quiet" : "small", textContent: text }));
+    if (!days) small(notMeasured(key), true);
+    else if (value == null) small(T.noTotal(T.missing(expected - days, number(expected, 0))), true);
+    else {
+      if (usual && !whole) {
+        small(T.usualIs(format(wholeYear ? usualUntil(usual, "2001-12-31") : usualBetween(usual, h.from, h.to))));
+        compared = true;
+      }
+      if (meaning) small(meaning, true);
+      const late = long && asDate(since) - asDate(h.from) > 370 * 86400000, over = long && asDate(h.to) - asDate(until) > 370 * 86400000;
+      const [from, to] = [since.slice(0, 4), until.slice(0, 4)];
+      if (derived) small(derived < days ? T.satelliteDays(number(derived, 0), number(days, 0)) : late ? T.satelliteSince(from) : T.satellite, true);
+      if ((late || over) && derived < days) small(late && over ? T.sinceUntil(from, to) : late ? T.since(from) : T.until(to), true);
+      if (h.missing[key]) small(missingText(key), true);
+    }
+    const shown = el("dd", { textContent: value == null ? "–" : format(value),
+      className: "value" + (value == null ? " quiet" : kind === "rain" ? " rain" : "") });
+    if (days && (value == null || h.missing[key])) shown.append(gapSign());
+    return el("div", {}, el("dt", { textContent: label }), shown, ...lines);
+  };
+  $("totals").replaceChildren(
+    card("rain", "rain", T.totalRain, mm, usualRain(h)),
+    card("sun", "sun", T.totalSun, hours, h.usual_sun),
+    card("summer", "high", T.summerTotal, count, usualDays(h, "summer"), T.summerDays),
+    card("hot", "high", T.hotTotal, count, usualDays(h, "hot"), T.hotDays),
+    card("frost", "low", T.frostTotal, count, usualDays(h, "frost"), T.frostDays),
+    card("ice", "high", T.iceTotal, count, usualDays(h, "ice"), T.iceDays));
+  $("totals-text").textContent = [compared && (wholeYear ? T.usualMeans : T.usualSameDays), h.totals.sun.derived && T.satelliteText].filter(Boolean).join(" ");
+}
+
+/* What is usual in each of the twelve months; with less than five years nobody knows. */
+const usualDays = (h, kind) => h.special_days.years.filter(y => y[kind] != null).length >= 5 && !h.special_days.usual[kind].includes(null)
+  ? h.special_days.usual[kind] : null;
 const usualRain = h => h.rain_years.filter(y => y.rain != null).length >= 5 && h.months.every(m => m.rain != null)
   ? h.months.map(m => m.rain) : null;
 
@@ -1991,6 +2114,16 @@ const usualRain = h => h.rain_years.filter(y => y.rain != null).length >= 5 && h
 function usualUntil(usual, date) {
   const month = +date.slice(5, 7) - 1, days = new Date(+date.slice(0, 4), month + 1, 0).getDate();
   return usual.slice(0, month).reduce((a, b) => a + b, 0) + usual[month] * date.slice(8) / days;
+}
+
+/* What is usual from one day to another, both included. */
+function usualBetween(usual, from, to) {
+  let sum = 0;
+  for (const day = asDate(from); day <= asDate(to); day.setUTCDate(day.getUTCDate() + 1)) {
+    const month = day.getUTCMonth();
+    sum += usual[month] / new Date(day.getUTCFullYear(), month + 1, 0).getDate();
+  }
+  return sum;
 }
 
 /* The rain of one year month by month, next to what is usual. */
@@ -2066,8 +2199,7 @@ function showSpecialDays() {
     box.querySelector("p").hidden = !never;
     for (const part of box.querySelectorAll(".legend, .plot, details")) part.hidden = never;
     if (never) { delete charts[kind + "-chart"]; return; }
-    // With less than five years nobody knows what is usual.
-    const known = years.filter(y => y[kind] != null).length >= 5 && !usual[kind].includes(null);
+    const known = usualDays(h, kind) != null;
     const year = known ? usualUntil(usual[kind], "2001-12-31") : null;
     const line = box.querySelector(".legend").lastElementChild;
     line.hidden = !known;
@@ -2246,11 +2378,11 @@ function showPairForecast() {
 }
 
 function showPairHistory() {
-  const { from, to, sides } = pair.compare;
+  const { from, to, sides, derived } = pair.compare;
   const typical = (key, format) => [T.typical[key], ...sides.map(s => s.typical[key] == null ? null : format(s.typical[key]))];
   const count = v => number(v, v && v < 10 ? 1 : 0);
   const enough = sides[0].typical.mean != null || sides[0].typical.high != null;
-  $("pair-typical-text").textContent = enough ? T.typicalText(longDate(from), longDate(to)) : T.tooShort;
+  $("pair-typical-text").textContent = enough ? T.typicalText(longDate(from), longDate(to)) + (derived ? " " + T.satelliteText : "") : T.tooShort;
   $("pair-typical-text").hidden = false;
   if (enough) pairTable("pair-typical", [
     typical("mean", degrees), typical("high", degrees), typical("low", degrees),
@@ -2489,6 +2621,8 @@ $("extend").addEventListener("change", loadHistory);
 $("periods").addEventListener("click", e => {
   if (e.target.dataset.period) { period = e.target.dataset.period; rainYear = null; loadHistory(); }
 });
+$("period-before").addEventListener("click", () => stepYear(-1));
+$("period-after").addEventListener("click", () => stepYear(1));
 $("year-before").addEventListener("click", () => showRainMonths(rainYear - 1));
 $("year-after").addEventListener("click", () => showRainMonths(rainYear + 1));
 $("year").addEventListener("change", e => { if (e.target.value) { period = e.target.value; loadHistory(); } });

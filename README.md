@@ -8,7 +8,8 @@ A small web page for the weather stations of Deutscher Wetterdienst (DWD). Choos
 - DWD's official weather warnings for the municipality, with a note if they are only for places higher or lower than the station
 - DWD's forecast for the next days, and each day hour by hour
 - the rain radar around the station or for all of Germany, from an hour ago to two hours ahead, and in one sentence when rain will start or stop
-- the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days
+- the records of the station: highest and lowest temperature, rain, gusts, snow and sunshine, for the whole record, a single year or the last days, with arrows to go from year to year
+- how much rain and sunshine and how many summer, hot, frost and ice days there were in that time, next to the usual numbers. A small triangle marks values with missing days. Many stations no longer measure sunshine; there it comes from DWD's satellite data, from April 2024 on
 - the rain of every year and every month next to the usual amount: click a year in the graph to see its months
 - how many hot days (30° or more) and frosty days (below 0°) every year had, next to the usual number
 - what each month is usually like

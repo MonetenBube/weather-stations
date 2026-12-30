@@ -56,6 +56,9 @@ jobs:
           get '/api/radar?id=03028' | jq -e '(.frames | length > 20 and all(.cells | length == 301 * 301)) and any(.frames[]; .ahead) and any(.frames[]; .ahead | not)'
           get '/api/radar?id=03028&area=germany' | jq -e '.frames | length > 10 and all(.cells | length == 550 * 600)'
           get '/api/history?id=03028&period=all' | jq -e '.records.high.value > 30 and (.rain_years | length > 20 and all(.months | length == 12) and any(.rain != null)) and (.special_days.years | length > 20 and any(.hot != null) and any(.frost > 0))'
+          get '/api/history?id=02290&period=2025' | jq -e '.totals | .frost.sum > 40 and .summer.sum > 10 and .rain.sum > 900 and .sun.sum > 2000'
+          # This station has no sunshine sensor any more.
+          get '/api/history?id=05800&period=2025' | jq -e '.totals.sun | .sum > 1500 and .derived > 300'
           get '/api/compare?id=03028&with=05800' | jq -e '[.sides[].typical.mean] | length == 2 and all(. != null)'
           docker exec weather python -V
 

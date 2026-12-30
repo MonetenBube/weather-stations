@@ -11,7 +11,8 @@ Needs Python 3.9 or newer and an internet connection, nothing else.
 
 Data:  Deutscher Wetterdienst (DWD) open data
        - live readings, warnings, forecast and radar through https://brightsky.dev
-       - snow depth and daily history from https://opendata.dwd.de
+       - snow depth and daily history from https://opendata.dwd.de, with sunshine from
+         satellite data where a station does not measure it
        GeoNames (https://www.geonames.org, CC BY 4.0): where towns and postal codes are
 Downloads are kept in the "cache" folder next to this file; it is safe to delete.
 """
@@ -45,6 +46,7 @@ HERE = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get("WEATHER_CACHE", HERE / "cache"))
 CDC = "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate"
 DWD = CDC + "/daily/kl"
+DERIVED = "https://opendata.dwd.de/climate_environment/CDC/derived_germany/climate/hourly/duett/sunshine_duration"
 REPORTS = "https://opendata.dwd.de/weather/weather_reports"
 BRIGHTSKY = "https://api.brightsky.dev"
 
@@ -641,6 +643,52 @@ def recent_archive(sid):
     return cached_download("%s/recent/tageswerte_KL_%s_akt.zip" % (DWD, sid), "recent_%s.zip" % sid, HOUR)
 
 
+# DWD has removed the sunshine sensors of many stations. Since April 2024 it works out the sunshine
+# at the place of nearly every station from satellite images and ground measurements instead.
+DERIVED_SINCE = dt.date(2024, 4, 1)
+
+
+def derived_place(station):
+    """The number under which DWD publishes the derived sunshine for the place of a station, or None."""
+    text = cached_download(DERIVED + "/recent/sd_duett_Beschreibung_Stationen.txt", "sunshine.txt", 7 * DAY)
+    best = (1, None)  # not further away than 1 km
+    for line in text.decode("latin1").splitlines():
+        match = STATION_LINE.match(line)
+        if match:
+            place = {"lat": float(match[5]), "lon": float(match[6])}
+            best = min(best, (distance(station, place), match[1]), key=lambda b: b[0])
+    return best[1]
+
+
+def derived_sunshine(station):
+    """The hours of sunshine of each day from satellite data: {date: hours}."""
+    place = derived_place(station)
+    if not place:
+        return {}
+    listing = cached_download(DERIVED + "/historical/", "sunshine.html", DAY).decode("latin1")
+    names = set(re.findall(r"stundenwerte_duett_SD_%s_\d+_\d+_hist\.zip" % place, listing))
+    archives = [cached_download(DERIVED + "/historical/" + name, name, 30 * DAY) for name in sorted(names)]
+    for old in CACHE.glob("stundenwerte_duett_SD_%s_*_hist.zip" % place):
+        if names and old.name not in names:
+            old.unlink(missing_ok=True)
+    archives.append(cached_download(
+        "%s/recent/stundenwerte_duett_SD_%s_akt.zip" % (DERIVED, place), "sunshine_%s.zip" % place, HOUR))
+    minutes = {}
+    for data in archives:  # the recent file overlaps with the archive
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            name = next(n for n in archive.namelist() if n.startswith("produkt"))
+            rows = [line.split(";") for line in archive.read(name).decode("latin1").splitlines()]
+        value_at = [h.strip() for h in rows[0]].index("SD_DUETT")
+        for cells in rows[1:]:
+            if len(cells) > value_at and float(cells[value_at]) >= 0:
+                minutes[cells[1].strip()] = float(cells[value_at])
+    days = {}
+    for hour, value in minutes.items():
+        days.setdefault(hour[:8], []).append(value)
+    # Single hours are missing now and then. With more than two the day would look too dark.
+    return {parse_day(day): round(sum(values) / 60, 2) for day, values in days.items() if len(values) >= 22}
+
+
 KEEP_IN_MEMORY = 10  # stations; a long record takes some 15 MB
 _days = {}
 _days_lock = threading.Lock()
@@ -667,8 +715,21 @@ def daily_values(sid):
     # Rain was often measured long before temperature; start where temperature starts.
     first = min((d for d, v in days.items() if v["high"] is not None or v["low"] is not None), default=None)
     days = {d: days[d] for d in sorted(days) if d >= first} if first else {}
+
+    read_at = time.time()
+    gaps = [d for d, v in days.items() if d >= DERIVED_SINCE and v["sun"] is None]
+    if gaps:
+        try:
+            sunshine = derived_sunshine(all_stations()[sid])
+        except (OSError, ValueError, KeyError, IndexError, StopIteration, zipfile.BadZipFile) as error:
+            print("No derived sunshine for %s: %r" % (sid, error), file=sys.stderr, flush=True)
+            sunshine = {}
+            read_at -= HOUR - 300  # try again in five minutes
+        for day in gaps:
+            if day in sunshine:
+                days[day].update(sun=sunshine[day], derived=True)
     with _days_lock:
-        _days[sid] = (time.time(), days)
+        _days[sid] = (read_at, days)
         while len(_days) > KEEP_IN_MEMORY:
             del _days[next(iter(_days))]
     return days
@@ -890,6 +951,83 @@ def special_days(days):
     return {"years": years, "usual": usual}
 
 
+def usual_months(measured, found, digits):
+    """What each of the twelve months has on average, from the measured days and the sum of each of them."""
+    return [round(found[m] / measured[m] * MONTH_LENGTHS[m], digits) if measured[m] else None for m in range(12)]
+
+
+def usual_sunshine(days):
+    """The usual hours of sunshine of each month. With less than five years nobody knows what is usual."""
+    measured, found = [0] * 12, [0] * 12
+    for day, values in days.items():
+        if values["sun"] is not None:
+            measured[day.month - 1] += 1
+            found[day.month - 1] += values["sun"]
+    return usual_months(measured, found, 0) if sum(measured) >= 0.9 * 5 * 365 and all(measured) else None
+
+
+def totals(days, start, end):
+    """Rain, sunshine and special days of a period.
+
+    "sum" is missing if more than a tenth of the days is. "year" is what an average year of the period had.
+    It is put together from its months, so that a gap in winter does not make a year look warm.
+    """
+    expected = (end - start).days + 1
+    result = {}
+    for kind, (key, belongs) in {"rain": ("rain", None), "sun": ("sun", None), **SPECIAL_DAYS}.items():
+        measured, found, since, until = [0] * 12, [0] * 12, None, None
+        for day, values in days.items():
+            value = values[key]
+            if value is not None:
+                since, until = since or day, day
+                measured[day.month - 1] += 1
+                found[day.month - 1] += belongs(value) if belongs else value
+        result[kind] = {
+            "sum": round(sum(found), 1) if sum(measured) >= 0.9 * expected else None,
+            "days": sum(measured), "since": since, "until": until,
+            "derived": sum(1 for v in days.values() if v.get("derived")) if kind == "sun" else 0,
+            "year": round(sum(usual_months(measured, found, 2 if belongs else 0)), 2) if all(measured) else None,
+        }
+    return {"expected": expected, **result}
+
+
+def measured_between(days):
+    """The first and the last day with a value of each kind, because not everything was measured all the time."""
+    found = {}
+    for key in ("high", "low", "rain", "gust", "snow", "sun"):
+        first = next((day for day in days if days[day][key] is not None), None)
+        found[key] = first and [first, next(day for day in reversed(days) if days[day][key] is not None)]
+    return found
+
+
+def summer_days(start, end):
+    """How many days of a period are between May and September."""
+    return sum(max(0, (min(end, dt.date(year, 9, 30)) - max(start, dt.date(year, 5, 1))).days + 1)
+               for year in range(start.year, end.year + 1))
+
+
+def missing_days(days, start, end, long):
+    """For which values days are missing, as {key: [missing, all]}.
+
+    A long period counts from the first to the last value, and only if more than one day in twenty is
+    missing: hardly any station has measured for decades without a gap.
+    """
+    found = {}
+    for key, between in measured_between(days).items():
+        if not between:
+            continue
+        first, last = between if long else (start, end)
+        length = expected = (last - first).days + 1
+        measured = [day for day, values in days.items() if values[key] is not None]
+        if key == "snow":  # many stations do not report it in summer
+            measured = [day for day in measured if not 5 <= day.month <= 9]
+            expected -= summer_days(first, last)
+        missing = expected - len(measured)
+        if missing > (0.05 * expected if long else 0):
+            found[key] = [missing, length]
+    return found
+
+
 def history(sid, period_name, today, extend=True):
     station = get_station(sid)
     days = daily_values(sid)
@@ -914,6 +1052,9 @@ def history(sid, period_name, today, extend=True):
     chosen = {day: v for day, v in days.items() if start <= day <= end}
     step, rows = series(chosen, start, end)
     same_day = {day: v for day, v in days.items() if (day.month, day.day) == today}
+    sunniest = record(chosen, "sun", max)
+    if sunniest:
+        sunniest["derived"] = bool(chosen[sunniest["date"]].get("derived"))
     return {
         "station": station,
         "first": first, "last": last,
@@ -925,8 +1066,10 @@ def history(sid, period_name, today, extend=True):
             "rain": record(chosen, "rain", max),
             "gust": record(chosen, "gust", max),
             "snow": record(chosen, "snow", max),
-            "sun": record(chosen, "sun", max),
+            "sun": sunniest,
         },
+        "totals": totals(chosen, start, end), "usual_sun": usual_sunshine(days),
+        "measured": measured_between(days), "missing": missing_days(chosen, start, end, step != "day"),
         "step": step, "series": rows,
         "months": months(days),
         "rain_years": rain_by_month(days),
@@ -1085,7 +1228,8 @@ def side_by_side(sid, other_sid):
             side["typical"][name] = round(total if counts or key in ("rain", "sun") else total / 365.25, 1)
             if name == "mean":
                 side["months"] = [round(a, 1) for a in averages]
-    return {"from": first, "to": last, "km": round(distance(*stations), 1), "sides": sides}
+    derived = any(v.get("derived") for r in records for d, v in r.items() if first <= d <= last)
+    return {"from": first, "to": last, "km": round(distance(*stations), 1), "derived": derived, "sides": sides}
 
 
 # ----------------------------------------------------------------- web server
